@@ -1,11 +1,43 @@
-import { errorText } from "./api.js";
+import { api, errorText } from "./api.js";
 import { h } from "./dom.js";
 import { t } from "./i18n.js";
+import { state } from "./state.js";
 
 export const alertBox = (text) => h("div", { class: "alert", role: "alert" }, text);
 export const noticeBox = (text) => h("div", { class: "notice" }, text);
 export const chip = (text, kind = "neutral") => h("span", { class: `badge badge-${kind}`.trim() }, text);
 export const empty = (key) => h("p", { class: "empty" }, t(key));
+
+let toastTimer = null;
+export function toast(text) {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = h("div", { id: "toast", class: "toast", role: "status", "aria-live": "polite" });
+    document.body.append(el);
+  }
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 4200);
+}
+
+// Logout foran nazar aaye: session yaad-dasht se hatao, nav saaf karo, toast dikhao, login screen par bhejo.
+let signingOut = false;
+export async function signOut() {
+  if (signingOut) return;
+  signingOut = true;
+  const done = api("POST", "/api/auth/logout");
+  state.user = null;
+  state.next = null;
+  state.notice = null;
+  document.body.classList.remove("ai-mode", "dash-mode");
+  document.getElementById("nav").replaceChildren();
+  toast(t("logout_success"));
+  if (location.hash === "#/login") window.dispatchEvent(new HashChangeEvent("hashchange"));
+  else location.hash = "#/login";
+  await done;
+  signingOut = false;
+}
 
 // Badge rang: Saved = neutral, referral delivered = blue, lawyer accepted = emerald.
 const TONE = {

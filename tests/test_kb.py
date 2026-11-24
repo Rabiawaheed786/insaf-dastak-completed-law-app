@@ -10,8 +10,8 @@ from app import ai, rag
 from app.config import settings
 from app.db import engine
 from app.main import app
-from app.models import KnowledgeChunk
-from tests.conftest import signup
+from app.models import KnowledgeBase, KnowledgeChunk
+from tests.conftest import promote, signup
 from tests.test_rag import KEY, FakeAI, ai_on, make_pdf
 from tests.test_rag import TENANCY
 
@@ -33,7 +33,7 @@ def reset(monkeypatch):
 def other_client(email):
     c = TestClient(app)
     assert signup(c, email).status_code == 201
-    return c
+    return promote(c)
 
 
 def new_kb(c, title="Legal Doc", prompt=""):
@@ -63,6 +63,7 @@ def test_profile_update_is_login_protected_and_validated(client):
 # ---------------- CRUD + isolation ----------------
 def test_kb_crud_and_owner_isolation(client):
     signup(client)
+    promote(client)
     kb = new_kb(client, "Legal Doc", "Answer in simple words.")
     assert kb["chunks"] == 0 and kb["embed_token"]
     assert client.get("/api/kb").json()["knowledge_bases"][0]["title"] == "Legal Doc"
@@ -86,6 +87,7 @@ def test_kb_crud_and_owner_isolation(client):
 # ---------------- upload + chunks ----------------
 def test_upload_tags_vectors_with_user_and_kb_and_edit_keeps_chunk_id(client):
     signup(client)
+    promote(client)
     kb = new_kb(client)
     r = upload(client, kb["id"])
     assert r.status_code == 201 and r.json()["chunks"] >= 1, r.text
@@ -112,14 +114,41 @@ def test_upload_tags_vectors_with_user_and_kb_and_edit_keeps_chunk_id(client):
 
 def test_upload_rejects_non_pdf(client):
     signup(client)
+    promote(client)
     kb = new_kb(client)
     r = client.post(f"/api/kb/{kb['id']}/upload", files={"file": ("x.pdf", b"not a pdf", "application/pdf")})
     assert r.status_code == 422
 
 
+def test_normal_user_can_view_but_not_create_edit_or_delete_kb(client):
+    signup(client)
+    user_id = client.get("/api/auth/me").json()["id"]
+    with Session(engine) as db:
+        kb = KnowledgeBase(user_id=user_id, title="Meri KB", embed_token="normal-user-token")
+        db.add(kb)
+        db.commit()
+        db.refresh(kb)
+        kb_id = kb.id
+
+    assert client.post("/api/kb", json={"title": "Naya"}).status_code == 403
+    assert client.get("/api/kb").status_code == 200
+    assert client.get(f"/api/kb/{kb_id}").status_code == 200
+    assert client.get(f"/api/kb/{kb_id}/chunks").status_code == 200
+    assert client.post(f"/api/kb/{kb_id}/chat", json={"question": "koi sawal"}).status_code == 200
+    r = upload(client, kb_id)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "forbidden"
+    r = client.put(f"/api/kb/{kb_id}", json={"title": "Badlein"})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "forbidden"
+    r = client.delete(f"/api/kb/{kb_id}")
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "forbidden"
+    with Session(engine) as db:
+        assert db.get(KnowledgeBase, kb_id).title == "Meri KB"
+
+
 # ---------------- chat ----------------
 def test_chat_searches_only_selected_kb(client):
     signup(client)
+    promote(client)
     tenancy = new_kb(client, "Tenancy")
     other = new_kb(client, "Other")
     assert upload(client, tenancy["id"], DOC).status_code == 201
@@ -134,6 +163,7 @@ def test_chat_searches_only_selected_kb(client):
 
 def test_chat_passes_saved_system_prompt_to_llm(client, monkeypatch):
     signup(client)
+    promote(client)
     kb = new_kb(client, "Tenancy", "Answer only in simple words and cite the chunk.")
     assert upload(client, kb["id"], DOC).status_code == 201
     fake = ai_on(monkeypatch, FakeAI(answer=lambda p: {"answer": "A court order is required [1].", "used": [1]}))
@@ -148,6 +178,7 @@ def test_chat_passes_saved_system_prompt_to_llm(client, monkeypatch):
 # ---------------- widget ----------------
 def test_widget_requires_token_and_is_cors_enabled(client):
     signup(client)
+    promote(client)
     kb = new_kb(client)
     assert upload(client, kb["id"], DOC).status_code == 201
     payload = {"question": "Can a landlord evict without a court order?"}

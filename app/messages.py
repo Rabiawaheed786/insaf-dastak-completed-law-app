@@ -72,6 +72,11 @@ MESSAGES = {
         "en": "This role cannot be assigned yet.",
     },
     "user_not_found": {"roman_urdu": "User nahi mila.", "en": "User not found."},
+    "permission_not_found": {"roman_urdu": "Role ki permission nahi mili.", "en": "Role permission not found."},
+    "super_admin_permissions_locked": {
+        "roman_urdu": "Super admin ki mukammal permissions kam nahi ki ja saktin.",
+        "en": "Super admin must retain full permissions.",
+    },
     "cannot_demote_self": {
         "roman_urdu": "Apna hi super admin role nahi hataya ja sakta. Pehle kisi doosre ko super admin banayein.",
         "en": "You cannot remove your own super admin role. Promote another account to super admin first.",
@@ -153,6 +158,31 @@ MESSAGES = {
     "language_invalid": {
         "roman_urdu": "Zaban sirf roman_urdu ya en ho sakti hai.",
         "en": "Language must be roman_urdu or en.",
+    },
+    "otp_invalid": {
+        "roman_urdu": "Authenticator ka 6 hindson wala code sahi nahi. Naya code daal kar dobara koshish karein.",
+        "en": "That 6-digit authenticator code is not valid. Enter the current code and try again.",
+    },
+    "2fa_not_started": {
+        "roman_urdu": "Pehle email aur password se login karein, phir 2FA mukammal karein.",
+        "en": "Log in with your email and password first, then complete 2FA.",
+    },
+    "2fa_already_enabled": {
+        "roman_urdu": "Is account par 2FA pehle se on hai.",
+        "en": "Two-factor authentication is already enabled for this account.",
+    },
+    "module_disabled": {
+        "roman_urdu": "Yeh module abhi band hai. Super admin Permission List se on kar sakta hai.",
+        "en": "This module is currently disabled. A super admin can enable it from the Permission List.",
+    },
+    "module_not_found": {"roman_urdu": "Yeh module nahi mila.", "en": "This module was not found."},
+    "module_exists": {
+        "roman_urdu": "Is key ka module pehle se maujood hai.",
+        "en": "A module with this key already exists.",
+    },
+    "module_key_invalid": {
+        "roman_urdu": "Module key chhote harf se shuru ho aur sirf a-z, 0-9, _ rakhe (2 se 64 harf).",
+        "en": "A module key must start with a lowercase letter and use only a-z, 0-9 and _ (2 to 64 characters).",
     },
 }
 

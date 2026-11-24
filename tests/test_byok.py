@@ -9,7 +9,7 @@ from app import ai, rag
 from app.config import settings
 from app.db import engine
 from app.models import AuditLog, User
-from tests.conftest import signup
+from tests.conftest import promote, signup
 from tests.test_rag import make_pdf
 
 KEY = "AIzaTESTKEY1234567890"
@@ -68,6 +68,7 @@ def test_user_key_powers_upload_chat_and_widget_without_server_key(client, monke
     monkeypatch.setattr(settings, "rag_embedder", "gemini")
     monkeypatch.setattr(settings, "rag_min_score", 0.0)  # hash vectors: cosine threshold se neeche reh sakta hai
     signup(client)
+    promote(client)
     assert client.put("/api/me/gemini-key", json={"api_key": KEY}).status_code == 200
     assert client.get("/api/ai/status").json()["available"] is True
 

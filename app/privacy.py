@@ -57,7 +57,7 @@ def export_mine(user: User = Depends(current_user), db: Session = Depends(get_se
         reqs.append(v)
     fs = db.exec(select(FollowupSettings).where(FollowupSettings.user_id == user.id)).first()
     notes = db.exec(select(Notification).where(Notification.user_id == user.id).order_by(Notification.id)).all()
-    return {"user": public_user(user), "followup": {"pref": fs.pref, "safe_time": fs.safe_time} if fs else None,
+    return {"user": public_user(db, user), "followup": {"pref": fs.pref, "safe_time": fs.safe_time} if fs else None,
             "requests": reqs, "notifications": [render(n, lang) for n in notes]}
 
 

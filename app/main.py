@@ -20,14 +20,16 @@ from .chat import router as chat_router
 from .kb import router as kb_router, collections_router
 from .config import settings
 from .messages import MESSAGES, pick_lang
-from .db import engine
+from .db import engine, seed_roles
 from .privacy import router as privacy_router
 from .rag_api import router as rag_router
 from .notify import router as notify_router, run_all
 from .reports import router as reports_router
 from .slots import router as slots_router
 from .lawyers import router as lawyers_router
+from .modules import router as modules_router, seed_modules
 from .ops import router as ops_router
+from .permissions import router as permissions_router, seed_role_permissions
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -55,6 +57,9 @@ async def lifespan(app: FastAPI):
     # Local development ke liye tables bana deta hai; asli tabdeeli Alembic migrations se hoti hai.
     SQLModel.metadata.create_all(engine)
     with Session(engine) as db:
+        seed_roles(db)
+        seed_role_permissions(db)
+        seed_modules(db)
         seed_official_contacts(db)
     task = asyncio.create_task(_scheduler()) if settings.scheduler_enabled else None
     try:
@@ -68,6 +73,8 @@ app = FastAPI(title="Insaf Dastak", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(cases_router)
 app.include_router(ops_router)
+app.include_router(permissions_router)
+app.include_router(modules_router)
 app.include_router(ai_admin_router)
 app.include_router(ai_router)
 app.include_router(lawyers_router)

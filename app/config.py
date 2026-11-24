@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     ai_hourly_limit: int = 10
     # DB mein save AI keys isi secret se derive kiye gaye Fernet key se encrypt hoti hain.
     ai_key_secret: str = "dev-only-change-this-ai-key-secret"
+    # Mandatory TOTP 2FA. Tests apni alag sqlite par isay off rakhte hain.
+    mfa_required: bool = True
+    totp_issuer: str = "Insaf Dastak"
 
 
 settings = Settings()

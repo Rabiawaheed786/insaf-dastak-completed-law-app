@@ -6,7 +6,7 @@ from sqlmodel import Session, select
 from app.db import engine
 from app.main import app
 from app.models import Case, CaseEvent, User
-from tests.conftest import signup
+from tests.conftest import promote, signup
 
 BODY = {"category": "property", "city": "Karachi", "province": "sindh",
         "statement": "Mere plot par kisi ne qabza kar liya hai aur wo wapas nahi de raha.",
@@ -130,3 +130,22 @@ def test_coordinator_queue_roles_and_no_private_text(client):
     assert q.status_code == 200 and len(q.json()["unassigned"]) == 1
     assert "Mere plot" not in q.text and "statement" not in q.text
     assert TestClient(app).get("/api/coord/queue").status_code == 401
+
+
+def test_user_can_create_own_requests_and_admin_sees_all(client):
+    signup(client, "one@example.com")
+    mine = post(client).json()["tracking_no"]
+    other = TestClient(app)
+    signup(other, "two@example.com")
+    theirs = post(other, key="key-second-1").json()["tracking_no"]
+
+    assert client.get("/api/admin/requests").status_code == 403
+
+    promote(client)
+    r = client.get("/api/admin/requests")
+    assert r.status_code == 200
+    rows = {row["tracking_no"]: row for row in r.json()["requests"]}
+    assert {mine, theirs} <= set(rows)
+    assert rows[mine]["owner"] == "one@example.com"
+    assert rows[theirs]["owner"] == "two@example.com"
+    assert rows[mine]["category"] == BODY["category"]

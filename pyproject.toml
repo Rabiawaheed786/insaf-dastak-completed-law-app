@@ -18,6 +18,9 @@ dependencies = [
     "pymupdf==2.1",
     "numpy==2.5.4",
     "cryptography==46.0.3",
+    "psycopg2-binary==2.9.11",
+    "pyotp>=2.12.1",
+    "qrcode>=8.2",
 ]
 
 [project.optional-dependencies]

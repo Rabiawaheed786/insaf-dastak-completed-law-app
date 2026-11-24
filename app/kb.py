@@ -15,12 +15,12 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from sqlmodel import Session, func, select
 
 from . import ai, rag, kb_vectors
-from .auth import current_user
 from .config import settings
 from .db import get_session
 from .messages import MESSAGES, fail, pick_lang
 from .models import AuditLog, KnowledgeBase, KnowledgeChunk, User, utcnow
 from .ratelimit import hit
+from .rbac import require_permission
 from .redact import redact
 
 router = APIRouter(prefix="/api", tags=["knowledge-base"])
@@ -65,7 +65,8 @@ def _kb_out(db: Session, kb: KnowledgeBase) -> dict:
 
 # ------------------------------------------------------------------ KB CRUD
 @router.get("/kb")
-def list_kbs(user: User = Depends(current_user), db: Session = Depends(get_session)):
+def list_kbs(user: User = Depends(require_permission("knowledge_base", "view")),
+             db: Session = Depends(get_session)):
     rows = db.exec(select(KnowledgeBase).where(KnowledgeBase.user_id == user.id).order_by(KnowledgeBase.id.desc())).all()
     return {"knowledge_bases": [_kb_out(db, kb) for kb in rows]}
 
@@ -76,8 +77,8 @@ class KbIn(BaseModel):
 
 
 @router.post("/kb", status_code=201)
-def create_kb(data: KbIn, user: User = Depends(current_user), db: Session = Depends(get_session),
-              x_lang: str | None = Header(default=None)):
+def create_kb(data: KbIn, user: User = Depends(require_permission("knowledge_base", "create")),
+              db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = _lang(user, x_lang)
     title = data.title.strip()
     if not 1 <= len(title) <= 80:
@@ -107,20 +108,22 @@ class CollectionIn(BaseModel):
 
 
 @collections_router.get("")
-def list_collections(user: User = Depends(current_user), db: Session = Depends(get_session)):
+def list_collections(user: User = Depends(require_permission("knowledge_base", "view")),
+                     db: Session = Depends(get_session)):
     return {"collections": list_kbs(user, db)["knowledge_bases"]}
 
 
 @collections_router.post("", status_code=201)
-def create_collection(data: CollectionIn, user: User = Depends(current_user), db: Session = Depends(get_session),
-                      x_lang: str | None = Header(default=None)):
+def create_collection(data: CollectionIn,
+                      user: User = Depends(require_permission("knowledge_base", "create")),
+                      db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     return create_kb(KbIn(title=data.collection_name, system_prompt=data.system_prompt), user, db, x_lang)
 
 
 @collections_router.get("/{kb_id}")
 @router.get("/kb/{kb_id}")
-def get_kb(kb_id: int, user: User = Depends(current_user), db: Session = Depends(get_session),
-           x_lang: str | None = Header(default=None)):
+def get_kb(kb_id: int, user: User = Depends(require_permission("knowledge_base", "view")),
+           db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     kb = _kb_or_404(db, user, kb_id, _lang(user, x_lang))
     return _kb_out(db, kb)
 
@@ -132,8 +135,8 @@ class KbUpdateIn(BaseModel):
 
 @collections_router.put("/{kb_id}")
 @router.put("/kb/{kb_id}")
-def update_kb(kb_id: int, data: KbUpdateIn, user: User = Depends(current_user), db: Session = Depends(get_session),
-              x_lang: str | None = Header(default=None)):
+def update_kb(kb_id: int, data: KbUpdateIn, user: User = Depends(require_permission("knowledge_base", "edit")),
+              db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = _lang(user, x_lang)
     kb = _kb_or_404(db, user, kb_id, lang)
     if data.title is not None:
@@ -154,8 +157,8 @@ def update_kb(kb_id: int, data: KbUpdateIn, user: User = Depends(current_user), 
 
 @collections_router.delete("/{kb_id}")
 @router.delete("/kb/{kb_id}")
-def delete_kb(kb_id: int, user: User = Depends(current_user), db: Session = Depends(get_session),
-              x_lang: str | None = Header(default=None)):
+def delete_kb(kb_id: int, user: User = Depends(require_permission("knowledge_base", "delete")),
+              db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = _lang(user, x_lang)
     kb = _kb_or_404(db, user, kb_id, lang)
     try:
@@ -179,8 +182,8 @@ def delete_kb(kb_id: int, user: User = Depends(current_user), db: Session = Depe
 @collections_router.post("/{kb_id}/upload", status_code=201)
 @router.post("/kb/{kb_id}/upload", status_code=201)
 def upload_to_kb(kb_id: int, file: UploadFile = File(...), consent: bool = Form(False),
-                 user: User = Depends(current_user), db: Session = Depends(get_session),
-                 x_lang: str | None = Header(default=None)):
+                 user: User = Depends(require_permission("knowledge_base", "edit")),
+                 db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = _lang(user, x_lang)
     _kb_or_404(db, user, kb_id, lang)
     limit = settings.rag_max_pdf_mb * 1024 * 1024
@@ -231,8 +234,8 @@ def upload_to_kb(kb_id: int, file: UploadFile = File(...), consent: bool = Form(
 
 @collections_router.get("/{kb_id}/chunks")
 @router.get("/kb/{kb_id}/chunks")
-def list_chunks(kb_id: int, user: User = Depends(current_user), db: Session = Depends(get_session),
-                x_lang: str | None = Header(default=None)):
+def list_chunks(kb_id: int, user: User = Depends(require_permission("knowledge_base", "view")),
+                db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     _kb_or_404(db, user, kb_id, _lang(user, x_lang))
     rows = db.exec(select(KnowledgeChunk).where(KnowledgeChunk.kb_id == kb_id, KnowledgeChunk.user_id == user.id)
                    .order_by(KnowledgeChunk.page, KnowledgeChunk.id)).all()
@@ -254,7 +257,8 @@ class ChunkIn(BaseModel):
 
 @collections_router.put("/{kb_id}/chunks/{chunk_id}")
 @router.put("/kb/{kb_id}/chunks/{chunk_id}")
-def update_chunk(kb_id: int, chunk_id: int, data: ChunkIn, user: User = Depends(current_user),
+def update_chunk(kb_id: int, chunk_id: int, data: ChunkIn,
+                 user: User = Depends(require_permission("knowledge_base", "edit")),
                  db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = _lang(user, x_lang)
     _kb_or_404(db, user, kb_id, lang)
@@ -285,8 +289,8 @@ def update_chunk(kb_id: int, chunk_id: int, data: ChunkIn, user: User = Depends(
 
 @collections_router.delete("/{kb_id}/chunks/{chunk_id}")
 @router.delete("/kb/{kb_id}/chunks/{chunk_id}")
-def delete_chunk(kb_id: int, chunk_id: int, user: User = Depends(current_user), db: Session = Depends(get_session),
-                 x_lang: str | None = Header(default=None)):
+def delete_chunk(kb_id: int, chunk_id: int, user: User = Depends(require_permission("knowledge_base", "delete")),
+                 db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = _lang(user, x_lang)
     kb = _kb_or_404(db, user, kb_id, lang)
     chunk = _chunk_or_404(db, user, kb_id, chunk_id, lang)
@@ -387,8 +391,8 @@ def _chat_limited(db: Session, user: User) -> bool:
 
 @collections_router.post("/{kb_id}/chat")
 @router.post("/kb/{kb_id}/chat")
-def chat(kb_id: int, data: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_session),
-         x_lang: str | None = Header(default=None)):
+def chat(kb_id: int, data: ChatIn, user: User = Depends(require_permission("knowledge_base", "view")),
+         db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = pick_lang(data.language or x_lang or user.language)
     kb = _kb_or_404(db, user, kb_id, lang)
     q = data.question.strip()

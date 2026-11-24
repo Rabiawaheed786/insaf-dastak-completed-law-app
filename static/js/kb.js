@@ -2,7 +2,7 @@ import { api, apiUpload, errorText } from "./api.js";
 import { alertBox, ask, fill, link } from "./common.js";
 import { h, withLoading } from "./dom.js";
 import { getLang, t } from "./i18n.js";
-import { state } from "./state.js";
+import { can, state } from "./state.js";
 
 // Knowledge Base screens. Guftagu sirf is session ki yaad-dasht mein rehti hai; browser storage nahi.
 const go = (hash) => { location.hash = hash; };
@@ -93,7 +93,7 @@ export function kbCard(onData) {
   const render = () => {
     listBox.replaceChildren(currentList.length
       ? h("div", { class: "kb-items" }, currentList.map((kb) => kbItem(kb, load, deleted)))
-      : h("p", { class: "empty" }, t("kb_empty")));
+      : h("p", { class: "empty" }, t(can("knowledge_base", "create") ? "kb_empty" : "kb_empty_read")));
     if (onData) onData(currentList);
   };
 
@@ -116,7 +116,9 @@ export function kbCard(onData) {
   return h("div", { class: "card kb-hub" },
     h("div", { class: "card-head" }, h("h2", {}, t("dash_kb_manager_title"))),
     listMsg,
-    h("div", { class: "kb-manager" }, listBox, createForm));
+    can("knowledge_base", "create")
+      ? h("div", { class: "kb-manager" }, listBox, createForm)
+      : h("div", { class: "kb-manager" }, listBox));
 }
 
 function plusIcon(size) {
@@ -165,18 +167,20 @@ const ACT_ICONS = {
 };
 
 function kbItem(kb, refresh, onDelete) {
-  const openBtn = h("button", { class: "kb-item-title", type: "button", title: t("kb_open") }, kb.title);
-  openBtn.addEventListener("click", () => openKbModal(kb, refresh));
+  const editable = can("knowledge_base", "edit");
+  const deletable = can("knowledge_base", "delete");
+  const title = editable ? h("button", { class: "kb-item-title", type: "button", title: t("kb_open") }, kb.title) : h("span", { class: "kb-item-title" }, kb.title);
+  if (editable) title.addEventListener("click", () => openKbModal(kb, refresh));
   const chatLink = h("a", { class: "btn secondary small kb-act", href: `#/kb-chat/${kb.id}` },
     miniIcon(ACT_ICONS.chat), h("span", {}, t("kb_chat")));
-  const manageBtn = h("button", { class: "btn secondary small kb-act", type: "button", title: t("kb_upload_chunks") },
-    miniIcon(ACT_ICONS.upload), h("span", {}, t("kb_upload_chunks")));
-  manageBtn.addEventListener("click", () => openKbModal(kb, refresh));
-  const embedBtn = h("button", { class: "btn ghost small kb-act", type: "button" },
-    miniIcon(ACT_ICONS.code), h("span", {}, t("kb_embed")));
-  embedBtn.addEventListener("click", () => openEmbedModal(kb));
-  const delBtn = h("button", { class: "btn ghost small danger-text kb-del", type: "button", title: t("kb_delete"), "aria-label": t("kb_delete") }, trashIcon());
-  delBtn.addEventListener("click", async () => {
+  const manageBtn = editable ? h("button", { class: "btn secondary small kb-act", type: "button", title: t("kb_upload_chunks") },
+    miniIcon(ACT_ICONS.upload), h("span", {}, t("kb_upload_chunks"))) : null;
+  if (manageBtn) manageBtn.addEventListener("click", () => openKbModal(kb, refresh));
+  const embedBtn = editable ? h("button", { class: "btn ghost small kb-act", type: "button" },
+    miniIcon(ACT_ICONS.code), h("span", {}, t("kb_embed"))) : null;
+  if (embedBtn) embedBtn.addEventListener("click", () => openEmbedModal(kb));
+  const delBtn = deletable ? h("button", { class: "btn ghost small danger-text kb-del", type: "button", title: t("kb_delete"), "aria-label": t("kb_delete") }, trashIcon()) : null;
+  if (delBtn) delBtn.addEventListener("click", async () => {
     if (delBtn.disabled || !ask("kb_delete_confirm")) return;
     // Keep the SVG intact while the request is pending and after any error.
     delBtn.disabled = true;
@@ -188,7 +192,7 @@ function kbItem(kb, refresh, onDelete) {
   });
   return h("div", { class: "kb-item" },
     h("div", { class: "kb-item-main" },
-      openBtn,
+      title,
       h("div", { class: "kb-item-meta" }, `${t("kb_chunks")}: ${kb.chunks}`)),
     h("div", { class: "kb-item-actions" }, chatLink, manageBtn, embedBtn, delBtn));
 }
@@ -391,7 +395,7 @@ export function kbChat(id) {
     h("aside", { class: "kb-chat-side", "aria-label": t("kb_list_title") },
       h("div", { class: "card-head" },
         h("h2", {}, t("kb_list_title")),
-        link("#/dashboard", "+", "btn ghost small")),
+        can("knowledge_base", "create") ? link("#/dashboard", "+", "btn ghost small") : null),
       sideList),
     main);
 
@@ -401,8 +405,8 @@ export function kbChat(id) {
     const kbs = r.data.collections;
     if (!kbs.length) {
       main.replaceChildren(h("div", { class: "card" }, h("p", { class: "empty" }, t("kb_chat_no_kb")),
-        h("div", { class: "row" }, link("#/dashboard", t("kb_create"), "btn"))));
-      return h("p", { class: "ai-side-empty" }, t("kb_empty"));
+        can("knowledge_base", "create") ? h("div", { class: "row" }, link("#/dashboard", t("kb_create"), "btn")) : null));
+      return h("p", { class: "ai-side-empty" }, t(can("knowledge_base", "create") ? "kb_empty" : "kb_empty_read"));
     }
     if (!kbId) { location.replace(`#/kb-chat/${kbs[0].id}`); return null; }    const kb = kbs.find((x) => x.id === kbId);
     if (!kb) { main.replaceChildren(h("div", { class: "card" }, h("p", { class: "empty" }, t("kb_not_found")),
@@ -429,8 +433,9 @@ export function kbChat(id) {
       kb.system_prompt = r.data.system_prompt;
       saveMsg.append(h("div", { class: "success" }, t("kb_system_saved")));
     });
-    const embedBtn = h("button", { class: "btn secondary small", type: "button" }, t("kb_embed"));
-    embedBtn.addEventListener("click", () => openEmbedModal(kb));
+    const embedBtn = can("knowledge_base", "edit")
+      ? h("button", { class: "btn secondary small", type: "button" }, t("kb_embed")) : null;
+    if (embedBtn) embedBtn.addEventListener("click", () => openEmbedModal(kb));
 
     const log = h("div", { class: "kb-log", role: "log", "aria-label": t("kb_chat_title") });
     const qIn = h("textarea", { rows: 2, maxlength: 1000, placeholder: t("kb_chat_placeholder"), "aria-label": t("kb_chat_title") });
@@ -473,10 +478,12 @@ export function kbChat(id) {
         h("p", { class: "lead" }, t("kb_chat_lead"))),
       trackingPill(kb),
       h("div", { class: "row" }, link("#/dashboard", t("nav_home"), "btn secondary"), embedBtn),
-      h("div", { class: "card kb-system" },
-        h("h2", {}, t("kb_system_title")),
-        h("p", { class: "hint" }, t("kb_system_hint")),
-        system, saveMsg, h("div", { class: "row" }, saveBtn)),
+      can("knowledge_base", "edit")
+        ? h("div", { class: "card kb-system" },
+            h("h2", {}, t("kb_system_title")),
+            h("p", { class: "hint" }, t("kb_system_hint")),
+            system, saveMsg, h("div", { class: "row" }, saveBtn))
+        : null,
       log,
       form);
   }

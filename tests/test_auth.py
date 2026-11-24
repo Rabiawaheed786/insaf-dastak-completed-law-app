@@ -24,7 +24,26 @@ def test_signup_login_me(client):
     assert r.status_code == 200
 
 
-USER_KEYS = {"id", "email", "display_name", "role", "language", "timezone"}
+USER_KEYS = {"id", "email", "display_name", "role", "role_id", "permissions", "language", "timezone"}
+FLAGS = {"can_view", "can_create", "can_edit", "can_delete"}
+
+
+def test_signup_and_login_return_role_id_and_active_permissions(client):
+    body = signup(client).json()
+    assert body["role"] == "user" and isinstance(body["role_id"], int)
+    assert set(body["permissions"]) == {
+        "dashboard", "documents", "rag_chat", "users", "roles_permissions",
+        "knowledge_base", "requests",
+    }
+    base = body["permissions"]
+    assert set(base["knowledge_base"]) == FLAGS and set(base["requests"]) == FLAGS
+    assert base["knowledge_base"] == {"can_view": True, "can_create": False,
+                                      "can_edit": False, "can_delete": False}
+    assert base["requests"]["can_view"] is True and base["requests"]["can_create"] is True
+    assert base["requests"]["can_delete"] is False
+    client.post("/api/auth/logout")
+    logged = client.post("/api/auth/login", json={"email": "farah@example.com", "password": "strongpass1"}).json()
+    assert logged["role_id"] == body["role_id"] and logged["permissions"] == base
 
 
 def test_signup_login_me_return_the_same_user_keys(client):

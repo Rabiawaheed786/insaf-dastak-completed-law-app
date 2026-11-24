@@ -100,6 +100,18 @@ def test_quick_exit_and_emergency_are_wired_and_honest():
     assert "/api/emergency" in JS["views.js"]
 
 
+def test_signup_and_logout_redirect_with_clear_feedback():
+    common = JS["common.js"]
+    assert "export async function signOut" in common
+    assert 'api("POST", "/api/auth/logout")' in common
+    assert 'location.hash = "#/login"' in common  # logout ke baad login screen
+    assert "logout_success" in common and 'document.getElementById("nav").replaceChildren()' in common
+    for name in ("app.js", "user.js", "legal.js"):
+        assert "signOut" in JS[name], name  # har logout button wahi raasta use kare
+    assert "signup_created_redirect" in JS["views.js"] and 'go("#/login")' in JS["views.js"]
+    assert "signup_login_notice" in JS["views.js"]  # login screen par tasdeeqi paigham
+
+
 def test_no_unsupported_claims_in_any_text():
     banned = ["100% secure", "100% mehfooz", "insaf guaranteed", "har case free", "every case is free", "guaranteed justice"]
     text = (HTML + " ".join(UR.values()) + " ".join(EN.values())).lower()

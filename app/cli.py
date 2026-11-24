@@ -5,7 +5,7 @@ import sys
 
 from sqlmodel import Session, select
 
-from .db import engine
+from .db import engine, sync_role_id
 from .models import AuditLog, AuthSession, User
 
 
@@ -16,6 +16,7 @@ def make_admin(email: str) -> bool:
         if not u:
             return False
         u.role = "super_admin"
+        sync_role_id(db, u)
         db.add(u)
         db.commit()
         return True

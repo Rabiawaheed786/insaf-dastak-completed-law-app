@@ -1,12 +1,44 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import DDL, UniqueConstraint, event, false, func, true
 from sqlmodel import Field, SQLModel
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class Role(SQLModel, table=True):
+    __tablename__ = "roles"
+    __table_args__ = (UniqueConstraint("role", name="uq_roles_role"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    role: str
+    status: str = Field(default="active", sa_column_kwargs={"server_default": "active"})
+    created_at: datetime = Field(default_factory=utcnow, sa_column_kwargs={"server_default": func.current_timestamp()})
+    updated_at: datetime = Field(default_factory=utcnow, sa_column_kwargs={"server_default": func.current_timestamp(), "onupdate": utcnow})
+
+
+event.listen(Role.__table__, "after_create",
+             DDL("ALTER TABLE roles ENABLE ROW LEVEL SECURITY").execute_if(dialect="postgresql"))
+
+
+class RolePermission(SQLModel, table=True):
+    __tablename__ = "role_permissions"
+    __table_args__ = (UniqueConstraint("role_id", "module", name="uq_role_permissions_role_module"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    role_id: int = Field(foreign_key="roles.id")
+    module: str
+    can_view: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
+    can_create: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
+    can_edit: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
+    can_delete: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
+    created_at: datetime = Field(default_factory=utcnow, sa_column_kwargs={"server_default": func.current_timestamp()})
+    updated_at: datetime = Field(default_factory=utcnow, sa_column_kwargs={"server_default": func.current_timestamp(), "onupdate": utcnow})
+
+
+event.listen(RolePermission.__table__, "after_create",
+             DDL("ALTER TABLE role_permissions ENABLE ROW LEVEL SECURITY").execute_if(dialect="postgresql"))
 
 
 class User(SQLModel, table=True):
@@ -15,24 +47,54 @@ class User(SQLModel, table=True):
     email: str = Field(index=True, unique=True)
     password_hash: str
     display_name: str = ""
-    role: str = "user"  # user | lawyer | coordinator | admin
+    role: str = "user"  # user | lawyer | coordinator | admin | super_admin
+    role_id: Optional[int] = Field(default=None, foreign_key="roles.id", index=True)
     language: str = "roman_urdu"  # roman_urdu | en
     timezone: str = "Asia/Karachi"
     failed_logins: int = 0
     locked_until: Optional[datetime] = None
     encrypted_gemini_key: str = Field(default="", sa_column_kwargs={"server_default": ""})
     gemini_key_updated_at: Optional[datetime] = None
+    totp_secret: str = Field(default="", sa_column_kwargs={"server_default": ""})
+    is_2fa_enabled: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
     created_at: datetime = Field(default_factory=utcnow)
 
 
 class AuthSession(SQLModel, table=True):
-    """Server-side session. Sirf token ka hash save hota hai, token nahi."""
+    """Server-side session. Sirf token ka hash save hota hai, token nahi.
+
+    `pending_2fa` wali session API access nahi deti; sirf 2FA setup/verify complete kar sakti hai.
+    """
     __tablename__ = "sessions"
     id: Optional[int] = Field(default=None, primary_key=True)
     token_hash: str = Field(index=True, unique=True)
     user_id: int = Field(foreign_key="users.id", index=True)
+    pending_2fa: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
     expires_at: datetime
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class Module(SQLModel, table=True):
+    """Feature/permission module catalogue. Disabled module matrix aur access dono se hat jata hai."""
+    __tablename__ = "modules"
+    __table_args__ = (UniqueConstraint("key", name="uq_modules_key"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)
+    label: str = ""
+    is_enabled: bool = Field(default=True, sa_column_kwargs={"server_default": true()})
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class LoginLog(SQLModel, table=True):
+    """Har login koshish ka record. Password ya OTP kabhi save nahi hota."""
+    __tablename__ = "login_logs"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: Optional[int] = Field(default=None, foreign_key="users.id", index=True)
+    user_name: str = ""
+    user_email: str = ""
+    login_time: datetime = Field(default_factory=utcnow, index=True)
+    status: str = "success"  # success | failed | 2fa_failed | locked
+    ip_address: str = ""
 
 
 class AuditLog(SQLModel, table=True):

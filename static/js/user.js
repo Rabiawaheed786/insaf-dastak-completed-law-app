@@ -1,10 +1,10 @@
 import { api, errorText, idemKey } from "./api.js";
-import { alertBox, apiNode, ask, empty, evLabel, fill, link, noticeBox, statusChips, when } from "./common.js";
+import { alertBox, apiNode, ask, empty, evLabel, fill, link, noticeBox, signOut, statusChips, when } from "./common.js";
 import { h, withLoading } from "./dom.js";
 import { bad, buildForm } from "./forms.js";
 import { getLang, t } from "./i18n.js";
 import { kbCard, openEmbedForFirstKb, profileCard } from "./kb.js";
-import { state } from "./state.js";
+import { can, isAdmin, state } from "./state.js";
 
 const go = (hash) => { location.hash = hash; };
 
@@ -164,6 +164,7 @@ export function dashboard() {
   const queryValue = h("strong", { class: "metric-value" }, "\u2013");
   const filterMsg = h("p", { class: "hint dash-filter-msg", hidden: true }, t("dash_filter_empty"));
   const kbHost = h("div", { class: "dash-block dash-kb-block", id: "dash-kb", tabindex: "-1" });
+  kbHost.hidden = !can("knowledge_base", "view");
   const profileHost = h("div", { class: "dash-block", id: "dash-profile", tabindex: "-1" });
   const howCard = howRagCard();
   howCard.hidden = true;
@@ -187,12 +188,14 @@ export function dashboard() {
   search.addEventListener("input", applyFilter);
   const searchWrap = h("div", { class: "dash-search-wrap" }, icon(ICONS.search, 15), search);
 
-  const kbNode = kbCard((kbs) => {
-    kbValue.textContent = String(kbs.length);
-    chunkValue.textContent = String(kbs.reduce((n, kb) => n + (kb.chunks || 0), 0));
-    applyFilter();
-  });
-  kbHost.append(kbNode, filterMsg);
+  if (can("knowledge_base", "view")) {
+    const kbNode = kbCard((kbs) => {
+      kbValue.textContent = String(kbs.length);
+      chunkValue.textContent = String(kbs.reduce((n, kb) => n + (kb.chunks || 0), 0));
+      applyFilter();
+    });
+    kbHost.append(kbNode, filterMsg);
+  }
   profileHost.append(profileCard(), geminiKeyCard());
 
   const howBtn = h("button", { class: "dash-link", type: "button", "aria-expanded": "false" }, sideItem(t("dash_nav_how"), "how"));
@@ -203,20 +206,24 @@ export function dashboard() {
     if (open) scrollToBlock(howCard);
   });
 
-  const navChat = h("a", { class: "dash-link", href: "#/kb-chat" }, sideItem(t("dash_nav_chat"), "chat"));
-  const navKb = h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_kb"), "kb"));
-  const navEmbed = h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_embed"), "embed"));
-  const navAudit = h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_audit"), "audit"));
-  const navSuper = h("button", { class: "dash-link", type: "button" }, sideItem(t("nav_super_admin"), "shield"));
-  navSuper.addEventListener("click", () => { location.hash = "#/super-admin"; });
+  const navChat = can("knowledge_base", "view")
+    ? h("a", { class: "dash-link", href: "#/kb-chat" }, sideItem(t("dash_nav_chat"), "chat")) : null;
+  const navKb = can("knowledge_base", "view")
+    ? h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_kb"), "kb")) : null;
+  const navEmbed = can("knowledge_base", "edit")
+    ? h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_embed"), "embed")) : null;
+  const navUsers = isAdmin() && can("users", "view")
+    ? h("a", { class: "dash-link", href: "#/admin/users" }, sideItem(t("nav_users"), "shield")) : null;
+  const navPerms = isAdmin() && can("roles_permissions", "view")
+    ? h("a", { class: "dash-link", href: "#/admin/permissions" }, sideItem(t("nav_roles_perms"), "doc")) : null;
+  const navAudit = isAdmin() && can("users", "view")
+    ? h("a", { class: "dash-link", href: "#/admin/audit" }, sideItem(t("dash_nav_audit"), "audit")) : null;
+  const navSuper = u.role === "super_admin"
+    ? h("button", { class: "dash-link", type: "button" }, sideItem(t("nav_super_admin"), "shield")) : null;
+  if (navSuper) navSuper.addEventListener("click", () => { location.hash = "#/super-admin"; });
   const navProfile = h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_profile"), "profile", "BYOK"));
   const navLogout = h("button", { class: "dash-link dash-logout", type: "button" }, sideItem(t("btn_logout"), "logout"));
-  navLogout.addEventListener("click", async () => {
-    await api("POST", "/api/auth/logout");
-    state.user = null;
-    state.next = null;
-    location.hash = "#/";
-  });
+  navLogout.addEventListener("click", () => signOut());
   const menuBtn = h("button", {
     class: "dash-side-toggle", type: "button", "aria-expanded": "true",
     "aria-controls": "dash-side-nav", "aria-label": t("dash_menu"),
@@ -241,15 +248,17 @@ export function dashboard() {
         navKb, navEmbed),
       h("div", { class: "dash-group" },
         groupHead(t("dash_side_workspace"), t("dash_side_links")),
-        navProfile, navAudit, u.role === "super_admin" ? navSuper : null, navLogout)),
+        navProfile, navLogout),
+      (navUsers || navPerms || navAudit || navSuper) ? h("div", { class: "dash-group" },
+        groupHead(t("dash_side_admin")),
+        navUsers, navPerms, navAudit, navSuper) : null),
     byokSidebarBox(profileHost));
 
-  navKb.addEventListener("click", () => scrollToBlock(kbHost, ".kb-item-title, #kb_new_title"));
-  navEmbed.addEventListener("click", async () => {
+  if (navKb) navKb.addEventListener("click", () => scrollToBlock(kbHost, ".kb-item-title, #kb_new_title"));
+  if (navEmbed) navEmbed.addEventListener("click", async () => {
     const opened = await openEmbedForFirstKb();
     if (!opened) scrollToBlock(kbHost);
   });
-  navAudit.addEventListener("click", () => scrollToBlock(auditCard));
   navProfile.addEventListener("click", () => scrollToBlock(profileHost, "#prof_name"));
 
   if (window.matchMedia("(max-width: 1100px)").matches) {
@@ -262,7 +271,7 @@ export function dashboard() {
   });
 
   const list = h("div");
-  fill(list, async () => apiNode(await api("GET", "/api/requests"), (d) => {
+  if (can("requests", "view")) fill(list, async () => apiNode(await api("GET", "/api/requests"), (d) => {
     queryValue.textContent = String(d.requests.length);
     return d.requests.length
       ? h("ul", { class: "plain" }, d.requests.map((q) => h("li", { class: "request-item" },
@@ -272,13 +281,15 @@ export function dashboard() {
       : h("div", {}, empty("dash_requests_empty"), h("p", { class: "hint" }, t("dash_empty_hint")));
   }));
 
-  const requestsCard = h("div", { class: "card", id: "dash-requests" },
-    h("div", { class: "card-head" }, h("h2", {}, t("dash_requests")), link("#/new", t("nav_new"), "btn secondary small")),
-    list);
+  const requestsCard = can("requests", "view") ? h("div", { class: "card", id: "dash-requests" },
+    h("div", { class: "card-head" }, h("h2", {}, t("dash_requests")),
+      can("requests", "create") ? link("#/new", t("nav_new"), "btn secondary small") : null),
+    list) : null;
 
-  const auditCard = h("div", { class: "card", id: "dash-audit" },
+  const auditCard = isAdmin() && can("users", "view") ? h("div", { class: "card", id: "dash-audit" },
     h("div", { class: "card-head" }, h("h2", {}, t("dash_audit_title"))),
-    h("p", { class: "hint" }, t("dash_audit_note")));
+    h("p", { class: "hint" }, t("dash_audit_note")),
+    link("#/admin/audit", t("dash_nav_audit"), "btn secondary small")) : null;
 
   return h("section", { class: "dash-layout" },
     sidebar,

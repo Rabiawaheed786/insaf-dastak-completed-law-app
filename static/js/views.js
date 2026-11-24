@@ -1,5 +1,5 @@
 import { api, errorText } from "./api.js";
-import { noticeBox } from "./common.js";
+import { noticeBox, toast } from "./common.js";
 import { field, h, withLoading } from "./dom.js";
 import { getLang, setLang, t } from "./i18n.js";
 import { state } from "./state.js";
@@ -142,11 +142,18 @@ function authForm(kind) {
     const r = await withLoading(btn, t("loading"), () => api("POST", signup ? "/api/auth/signup" : "/api/auth/login", body));
     if (!r.ok) { box.append(alertBox(errorText(r))); return; }
     $("password").value = "";
+    // Mandatory 2FA: pehla setup (QR) ya har login par code; session tab tak adhoori hai.
+    if (r.data.status === "2fa_setup" || r.data.status === "2fa_required") {
+      state.pending = r.data;
+      go("#/2fa");
+      return;
+    }
     if (signup) {
       // Signup ke baad seedha andar nahi: session band karke login screen par bhejo.
       await api("POST", "/api/auth/logout");
       state.user = null;
       state.notice = t("signup_login_notice");
+      toast(t("signup_created_redirect"));
       go("#/login");
       return;
     }
@@ -168,6 +175,61 @@ function authForm(kind) {
 }
 export const login = () => authForm("login");
 export const signup = () => authForm("signup");
+
+function twoFactorScreen(data) {
+  const setup = data.status === "2fa_setup";
+  const error = h("div");
+  const input = h("input", { id: "otp_code", name: "otp_code", type: "text", inputmode: "numeric",
+    autocomplete: "one-time-code", maxlength: 6, pattern: "[0-9]{6}", required: true,
+    "aria-describedby": "otp_hint" });
+  const btn = h("button", { class: "btn", type: "submit" }, t("otp_submit"));
+  const cancel = h("button", { class: "btn secondary", type: "button" }, t("twofa_cancel"));
+  cancel.addEventListener("click", async () => {
+    await api("POST", "/api/auth/logout");
+    state.user = null;
+    state.pending = null;
+    go("#/login");
+  });
+  const form = h("form", { novalidate: true },
+    h("label", { for: "otp_code" }, t("twofa_code_label")),
+    input,
+    h("p", { class: "hint", id: "otp_hint" }, t("twofa_code_hint")),
+    error,
+    h("div", { class: "row" }, btn, cancel));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    error.replaceChildren();
+    const code = input.value.replace(/\D/g, "");
+    if (code.length !== 6) { error.append(alertBox(t("twofa_code_local"))); return; }
+    const r = await withLoading(btn, t("loading"), () => api("POST", "/api/auth/2fa/verify", { code }));
+    if (!r.ok) { error.append(alertBox(errorText(r))); input.value = ""; input.focus(); return; }
+    state.pending = null;
+    state.user = r.data;
+    if (r.data.language && r.data.language !== getLang()) setLang(r.data.language);
+    const next = state.next || "#/dashboard";
+    state.next = null;
+    go(next);
+  });
+  return h("section", { class: "auth-wrap" },
+    h("a", { class: "back-link auth-back", href: "#/login" }, t("to_login")),
+    h("div", { class: "card auth-card" },
+      h("span", { class: "eyebrow" }, t(setup ? "twofa_setup_title" : "twofa_verify_title")),
+      h("h1", {}, t(setup ? "twofa_setup_title" : "twofa_verify_title")),
+      h("p", { class: "lead" }, t(setup ? "twofa_setup_lead" : "twofa_verify_lead")),
+      setup ? h("div", { class: "qr-frame" },
+        h("img", { src: data.qr_svg, alt: t("twofa_qr_alt"), width: 220, height: 220 }),
+        h("p", { class: "hint" }, t("twofa_manual")),
+        h("code", { class: "otp-secret" }, data.secret)) : null,
+      form));
+}
+
+export function twoFactor() {
+  if (!state.pending) {  // page reload hua to pending jawab gaya; dobara password se login
+    state.notice = t("twofa_expired");
+    return authForm("login");
+  }
+  return twoFactorScreen(state.pending);
+}
 
 const EMERGENCY_CONTACTS = [
   { key: "police", phone: "15", tone: "red", icon: PILL_ICONS.advice, source: "https://lahorepolice.punjab.gov.pk/emergency-help-directory" },

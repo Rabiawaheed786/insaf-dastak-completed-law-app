@@ -8,10 +8,12 @@ from sqlmodel import Session, func, select
 
 from .auth import current_user
 from .cases import PROVINCES, _labels, require_coordinator
-from .db import get_session
+from .db import get_session, module_enabled, role_id_for
 from .messages import fail, pick_lang
-from .models import (Assignment, AuditLog, Case, CaseEvent, KnowledgeBase, OfficialContact, Referral, User, utcnow)
-from .rbac import ADMIN_ROLES, SUPER_ADMIN, USER, require_super_admin
+from .models import (Assignment, AuditLog, Case, CaseEvent, KnowledgeBase, LoginLog,
+                     OfficialContact, Referral, User, utcnow)
+from .rbac import (ADMIN_ROLES, SUPER_ADMIN, USER, require_admin_permission,
+                   require_super_admin)
 
 router = APIRouter(prefix="/api", tags=["coordinator-admin"])
 STATUS_MAP = {"attempted": "pending", "delivered": "delivered", "failed": "failed"}
@@ -160,10 +162,11 @@ def set_role(data: RoleIn, admin: User = Depends(require_admin),
     if not u:
         raise fail(404, "user_not_found", lang)
     u.role = data.role
+    u.role_id = role_id_for(db, data.role)
     db.add(u)
     db.add(AuditLog(actor_id=admin.id, action=f"role_set_{data.role}", detail=str(u.id)))
     db.commit()
-    return {"email": u.email, "role": u.role}
+    return {"email": u.email, "role": u.role, "role_id": u.role_id}
 
 
 class SuperRoleIn(BaseModel):
@@ -171,7 +174,8 @@ class SuperRoleIn(BaseModel):
 
 
 @router.get("/admin/users")
-def list_users(_: User = Depends(require_super_admin), db: Session = Depends(get_session)):
+def list_users(_: User = Depends(require_admin_permission("users")),
+               db: Session = Depends(get_session)):
     """Super admin panel: system-wide ginti aur har user ka role/status."""
     rows = db.exec(select(User).order_by(User.id)).all()
     kbs = db.exec(select(func.count()).select_from(KnowledgeBase)).one()
@@ -179,6 +183,7 @@ def list_users(_: User = Depends(require_super_admin), db: Session = Depends(get
                       .where(AuditLog.action.in_(("kb_chat", "rag_ask")))).one()
     return {"stats": {"users": len(rows), "knowledge_bases": kbs, "queries": queries},
             "users": [{"id": u.id, "display_name": u.display_name, "email": u.email, "role": u.role,
+                       "role_id": role_id_for(db, u.role),
                        "status": "locked" if u.locked_until and u.locked_until > utcnow() else "active",
                        "created_at": u.created_at.isoformat()} for u in rows]}
 
@@ -196,19 +201,47 @@ def set_user_role(user_id: int, data: SuperRoleIn, admin: User = Depends(require
     if u.id == admin.id and data.role != SUPER_ADMIN:
         raise fail(409, "cannot_demote_self", lang)
     u.role = data.role
+    u.role_id = role_id_for(db, data.role)
     db.add(u)
     db.add(AuditLog(actor_id=admin.id, action=f"role_set_{data.role}", detail=str(u.id)))
     db.commit()
-    return {"id": u.id, "email": u.email, "role": u.role}
+    return {"id": u.id, "email": u.email, "role": u.role, "role_id": u.role_id}
+
+
+@router.get("/admin/requests")
+def admin_requests(_: User = Depends(require_admin_permission("requests")),
+                   db: Session = Depends(get_session)):
+    """Admin/super admin: tamam legal requests (owner email ke saath). Private bayan yahan nahi."""
+    rows = db.exec(select(Case).order_by(Case.id.desc())).all()
+    owners = {u.id: u.email for u in db.exec(select(User)).all()}
+    return {"requests": [{"id": c.id, "tracking_no": c.tracking_no, "owner": owners.get(c.user_id, ""),
+                          "category": c.category, "city": c.city, "status": c.status,
+                          "referral_status": c.referral_status, "lawyer_status": c.lawyer_status,
+                          "child_review": c.child_review_status,
+                          "created_at": c.created_at.isoformat()} for c in rows]}
 
 
 @router.get("/admin/audit-logs")
-def audit_logs(_: User = Depends(require_super_admin), db: Session = Depends(get_session), limit: int = 60):
+def audit_logs(_: User = Depends(require_admin_permission("users")),
+               db: Session = Depends(get_session), limit: int = 60):
     limit = max(1, min(limit, 200))
     rows = db.exec(select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)).all()
     actors = {u.id: u.email for u in db.exec(select(User)).all()}
     return {"logs": [{"id": a.id, "actor": actors.get(a.actor_id, "system"), "action": a.action,
                       "at": a.at.isoformat()} for a in rows]}
+
+
+@router.get("/admin/login-logs")
+def login_logs(_: User = Depends(require_admin), db: Session = Depends(get_session),
+               limit: int = 100, x_lang: str | None = Header(default=None)):
+    """Admin/super admin: har login koshish. Module band ho to access bhi band."""
+    if not module_enabled(db, "login_logs"):
+        raise fail(403, "module_disabled", x_lang)
+    limit = max(1, min(limit, 500))
+    rows = db.exec(select(LoginLog).order_by(LoginLog.id.desc()).limit(limit)).all()
+    return {"logs": [{"id": r.id, "user_id": r.user_id, "user_name": r.user_name,
+                      "user_email": r.user_email, "login_time": r.login_time.isoformat(),
+                      "status": r.status, "ip_address": r.ip_address} for r in rows]}
 
 
 class ChildReviewIn(BaseModel):

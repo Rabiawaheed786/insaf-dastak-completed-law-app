@@ -13,6 +13,7 @@ from .db import get_session
 from .messages import fail, pick_lang
 from .models import (Assignment, AuditLog, AvailabilitySlot, Case, CaseEvent, LawyerProfile, OfficialContact,
                      Referral, User, utcnow)
+from .rbac import require_permission
 
 router = APIRouter(prefix="/api", tags=["requests"])
 
@@ -131,7 +132,8 @@ def official_contacts(province: str | None = None, db: Session = Depends(get_ses
 
 
 @router.post("/requests")
-def create_request(data: CaseIn, response: Response, user: User = Depends(current_user),
+def create_request(data: CaseIn, response: Response,
+                   user: User = Depends(require_permission("requests", "create")),
                    db: Session = Depends(get_session),
                    idempotency_key: str | None = Header(default=None),
                    x_lang: str | None = Header(default=None)):
@@ -185,21 +187,21 @@ def create_request(data: CaseIn, response: Response, user: User = Depends(curren
 
 
 @router.get("/requests")
-def my_requests(user: User = Depends(current_user), db: Session = Depends(get_session),
-                x_lang: str | None = Header(default=None)):
+def my_requests(user: User = Depends(require_permission("requests", "view")),
+                db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     rows = db.exec(select(Case).where(Case.user_id == user.id).order_by(Case.id.desc())).all()
     return {"requests": [_view(c, db, pick_lang(x_lang or user.language)) for c in rows]}
 
 
 @router.get("/requests/{case_id}")
-def one_request(case_id: int, user: User = Depends(current_user),
+def one_request(case_id: int, user: User = Depends(require_permission("requests", "view")),
                 db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = pick_lang(x_lang or user.language)
     return _view(_own_case(db, user, case_id, lang), db, lang, full=True)
 
 
 @router.get("/requests/{case_id}/summary.txt")
-def summary_download(case_id: int, user: User = Depends(current_user),
+def summary_download(case_id: int, user: User = Depends(require_permission("requests", "view")),
                      db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = pick_lang(x_lang or user.language)
     c = _own_case(db, user, case_id, lang)
@@ -231,7 +233,7 @@ class ConsentIn(BaseModel):
 
 
 @router.put("/requests/{case_id}/consent")
-def set_consent(case_id: int, data: ConsentIn, user: User = Depends(current_user),
+def set_consent(case_id: int, data: ConsentIn, user: User = Depends(require_permission("requests", "view")),
                 db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = pick_lang(x_lang or user.language)
     c = _own_case(db, user, case_id, lang)
@@ -250,7 +252,7 @@ def set_consent(case_id: int, data: ConsentIn, user: User = Depends(current_user
 
 
 @router.post("/requests/{case_id}/close")
-def close_request(case_id: int, user: User = Depends(current_user),
+def close_request(case_id: int, user: User = Depends(require_permission("requests", "view")),
                   db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = pick_lang(x_lang or user.language)
     c = _own_case(db, user, case_id, lang)

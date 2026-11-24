@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 
 from .auth import current_user
 from .cases import _labels, require_coordinator
-from .db import get_session
+from .db import get_session, sync_role_id
 from .messages import fail, pick_lang
 from .models import (Assignment, AuditLog, AvailabilitySlot, Case, CaseEvent, LawyerProfile, User, utcnow)
 from .ops import require_admin
@@ -149,6 +149,7 @@ def verify(pid: int, data: VerifyIn, admin: User = Depends(require_admin),
     p.decided_by, p.decided_at = admin.id, utcnow()
     u = db.get(User, p.user_id)
     u.role = "lawyer"
+    sync_role_id(db, u)
     db.add(p)
     db.add(u)
     db.add(AuditLog(actor_id=admin.id, action="lawyer_verified", detail=str(p.id)))
@@ -183,6 +184,7 @@ def suspend(pid: int, data: ReasonIn, admin: User = Depends(require_admin),
     u = db.get(User, p.user_id)
     if u.role == "lawyer":
         u.role = "user"
+        sync_role_id(db, u)
         db.add(u)
     db.add(p)
     # is wakeel ke saare active cases foran wapas, access band

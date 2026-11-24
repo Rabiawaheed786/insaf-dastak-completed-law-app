@@ -544,6 +544,19 @@ input[type="file"] { min-height: 0; padding: 10px; background: var(--surface-sof
 .notice { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn-ink); }
 .success { border-color: var(--ok-line); background: var(--ok-soft); color: #065f46; }
 .info { border-color: var(--info-line); background: var(--info-soft); color: #1e40af; }
+/* Toast: logout/signup jaisa foran nateeja page ke upar dikhata hai. */
+.toast {
+  position: fixed; left: 50%; bottom: 26px; z-index: 80;
+  max-width: min(92vw, 420px); padding: 11px 16px;
+  border-radius: var(--radius-xs); border: 1px solid var(--ok-line);
+  background: var(--ok-soft); color: #065f46;
+  font-size: 13.5px; font-weight: 600; line-height: 1.5;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .18);
+  opacity: 0; transform: translate(-50%, 14px);
+  pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 .disclaimer {
   display: flex; align-items: flex-start; gap: 11px;
   padding: 14px 16px; margin: 16px 0;
@@ -967,6 +980,13 @@ main:has(> .emergency-page) { padding-top: 0; }
 .auth-card .lead { margin-bottom: 8px; }
 .auth-alt { text-align: center; margin-top: 18px; color: var(--muted); font-size: 14px; }
 .auth-alt a { font-weight: 600; }
+.qr-frame { display: grid; justify-items: center; gap: 8px; margin: 14px 0 4px; }
+.qr-frame img { background: #fff; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.qr-frame .otp-secret {
+  display: block; padding: 8px 12px; border: 1px dashed var(--line); border-radius: var(--radius-sm);
+  background: var(--surface); font-size: 14px; letter-spacing: .08em; word-break: break-all;
+}
+.auth-card input[name="otp_code"] { text-align: center; letter-spacing: .35em; font-size: 20px; }
 
 .notfound { text-align: center; padding: 48px 24px; }
 .notfound h1 { font-size: 3rem; color: var(--primary); letter-spacing: -.04em; }

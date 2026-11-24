@@ -1,5 +1,5 @@
 import { api, errorText } from "./api.js";
-import { alertBox, fill } from "./common.js";
+import { alertBox, fill, signOut } from "./common.js";
 import { h } from "./dom.js";
 import { getLang, t } from "./i18n.js";
 import { state } from "./state.js";
@@ -179,16 +179,13 @@ function navLink(href, key) {
 
 function logoutBtn() {
   const btn = h("button", { class: "ai-logout", type: "button" }, t("btn_logout"));
-  btn.addEventListener("click", async () => {
+  btn.addEventListener("click", () => {
     btn.disabled = true;
-    await api("POST", "/api/auth/logout");
-    state.user = null;
     chats = [];
     activeId = null;
     ownerId = null;
     busy = false;
-    document.body.classList.remove("ai-mode");
-    location.hash = "#/";
+    signOut();
   });
   return btn;
 }
