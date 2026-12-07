@@ -1,9 +1,10 @@
 import { api, errorText, idemKey } from "./api.js";
-import { alertBox, apiNode, ask, empty, evLabel, fill, link, noticeBox, signOut, statusChips, when } from "./common.js";
+import { alertBox, apiNode, ask, empty, evLabel, fill, link, noticeBox, statusChips, when } from "./common.js";
 import { h, withLoading } from "./dom.js";
 import { bad, buildForm } from "./forms.js";
 import { getLang, t } from "./i18n.js";
 import { kbCard, openEmbedForFirstKb, profileCard } from "./kb.js";
+import { ICONS, icon, portalSidebar } from "./layout.js";
 import { can, isAdmin, state } from "./state.js";
 
 const go = (hash) => { location.hash = hash; };
@@ -13,56 +14,6 @@ function scrollToBlock(el, focusSelector) {
   if (focusSelector) setTimeout(() => el.querySelector(focusSelector)?.focus(), 320);
 }
 
-const ICONS = {
-  dashboard: ["M4 4h7v7H4Z", "M13 4h7v4h-7Z", "M13 10h7v10h-7Z", "M4 13h7v7H4Z"],
-  how: ["M4 6h10", "M4 12h8", "M4 18h6", "M15 15l3 3 4-5"],
-  chat: ["M21 11.5a8.4 8.4 0 0 1-9 8.5 9.6 9.6 0 0 1-3-.5L4 21l1.4-4.1A8.5 8.5 0 1 1 21 11.5Z"],
-  kb: ["M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5Z", "M4 18.5A2.5 2.5 0 0 1 6.5 16H20", "M9 7h7"],
-  embed: ["M8 8l-4 4 4 4", "M16 8l4 4-4 4", "M13.5 5l-3 14"],
-  profile: ["M20 21a8 8 0 0 0-16 0", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"],
-  audit: ["M9 4h6l1 3h4v14H4V7h4Z", "M9 12h6", "M9 16h6"],
-  search: ["M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z", "M20 20l-4.3-4.3"],
-  doc: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z", "M14 3v5h5", "M9 13h6", "M9 17h4"],
-  upload: ["M12 15V4", "M8 8l4-4 4 4", "M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"],
-  ocr: ["M8 3H5a2 2 0 0 0-2 2v3", "M16 3h3a2 2 0 0 1 2 2v3", "M8 21H5a2 2 0 0 1-2-2v-3", "M16 21h3a2 2 0 0 0 2-2v-3", "M8 9h8", "M8 12h5", "M8 15h7"],
-  layers: ["M12 3 3 8l9 5 9-5-9-5Z", "M3 12.5l9 5 9-5", "M3 17l9 5 9-5"],
-  shield: ["M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6Z", "M9 12l2 2 4-4"],
-  scales: ["M12 4v16", "M8 20h8", "M12 7l-5 3h10l-5-3Z", "M3 10h18", "M6 10l-3 6h6l-3-6Z", "M18 10l-3 6h6l-3-6Z"],
-  logout: ["M15 12H4", "M8 8l-4 4 4 4", "M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"],
-};
-
-function icon(paths, size = 18) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", size);
-  svg.setAttribute("height", size);
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  for (const d of paths) {
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
-}
-
-function sideItem(label, iconKey, tag) {
-  const parts = [icon(ICONS[iconKey], 16), h("span", { class: "dash-link-label" }, label)];
-  if (tag) parts.push(h("span", { class: "dash-link-tag" + (tag === "BYOK" ? " is-byok" : "") }, tag));
-  return parts;
-}
-
-function groupHead(label, tag) {
-  return h("div", { class: "dash-group-head" },
-    h("span", { class: "dash-group-label" }, label),
-    tag ? h("span", { class: "dash-group-tag" }, tag) : null);
-}
-
 function metricCard({ label, value, tone, badge }) {
   return h("div", { class: "metric-card" + (tone ? " " + tone : "") },
     h("div", { class: "metric-row" }, h("strong", { class: "metric-value" }, value), badge || null),
@@ -70,7 +21,8 @@ function metricCard({ label, value, tone, badge }) {
 }
 
 function roleBadge(role) {
-  if (role === "super_admin" || role === "admin") return h("span", { class: "role-badge is-super" }, t("role_super_admin"));
+  if (role === "super_admin") return h("span", { class: "role-badge is-super" }, t("role_super_admin"));
+  if (role === "admin") return h("span", { class: "role-badge is-admin" }, t("role_admin"));
   if (role === "user") return h("span", { class: "role-badge is-citizen" }, t("role_citizen_user"));
   return h("span", { class: "role-badge is-staff" }, t(`role_${role}`));
 }
@@ -157,6 +109,20 @@ function howRagCard() {
     bar);
 }
 
+function quickActions() {
+  const tile = (href, iconKey, titleKey, bodyKey, ctaKey, tone) => h("a", { class: `dash-quick-card ${tone}`, href },
+    h("span", { class: "dash-quick-ico", "aria-hidden": "true" }, icon(ICONS[iconKey], 22)),
+    h("div", { class: "dash-quick-text" },
+      h("h3", {}, t(titleKey)),
+      h("p", {}, t(bodyKey))),
+    h("span", { class: "dash-quick-cta" }, t(ctaKey)));
+  const box = h("div", { class: "dash-quick" },
+    tile("#/kb", "kb", "dash_qa_kb_title", "dash_qa_kb_body", "dash_qa_kb_cta", "tone-1"),
+    tile("#/kb-chat", "chat", "dash_qa_chat_title", "dash_qa_chat_body", "dash_qa_chat_cta", "tone-3"));
+  box.hidden = !can("knowledge_base", "view");
+  return box;
+}
+
 export function dashboard() {
   const u = state.user;
   const kbValue = h("strong", { class: "metric-value" }, "\u2013");
@@ -198,76 +164,21 @@ export function dashboard() {
   }
   profileHost.append(profileCard(), geminiKeyCard());
 
-  const howBtn = h("button", { class: "dash-link", type: "button", "aria-expanded": "false" }, sideItem(t("dash_nav_how"), "how"));
-  howBtn.addEventListener("click", () => {
-    const open = howCard.hidden;
-    howCard.hidden = !open;
-    howBtn.setAttribute("aria-expanded", String(open));
-    if (open) scrollToBlock(howCard);
-  });
-
-  const navChat = can("knowledge_base", "view")
-    ? h("a", { class: "dash-link", href: "#/kb-chat" }, sideItem(t("dash_nav_chat"), "chat")) : null;
-  const navKb = can("knowledge_base", "view")
-    ? h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_kb"), "kb")) : null;
-  const navEmbed = can("knowledge_base", "edit")
-    ? h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_embed"), "embed")) : null;
-  const navUsers = isAdmin() && can("users", "view")
-    ? h("a", { class: "dash-link", href: "#/admin/users" }, sideItem(t("nav_users"), "shield")) : null;
-  const navPerms = isAdmin() && can("roles_permissions", "view")
-    ? h("a", { class: "dash-link", href: "#/admin/permissions" }, sideItem(t("nav_roles_perms"), "doc")) : null;
-  const navAudit = isAdmin() && can("users", "view")
-    ? h("a", { class: "dash-link", href: "#/admin/audit" }, sideItem(t("dash_nav_audit"), "audit")) : null;
-  const navSuper = u.role === "super_admin"
-    ? h("button", { class: "dash-link", type: "button" }, sideItem(t("nav_super_admin"), "shield")) : null;
-  if (navSuper) navSuper.addEventListener("click", () => { location.hash = "#/super-admin"; });
-  const navProfile = h("button", { class: "dash-link", type: "button" }, sideItem(t("dash_nav_profile"), "profile", "BYOK"));
-  const navLogout = h("button", { class: "dash-link dash-logout", type: "button" }, sideItem(t("btn_logout"), "logout"));
-  navLogout.addEventListener("click", () => signOut());
-  const menuBtn = h("button", {
-    class: "dash-side-toggle", type: "button", "aria-expanded": "true",
-    "aria-controls": "dash-side-nav", "aria-label": t("dash_menu"),
-  }, h("span", {}, t("dash_menu")), h("span", { class: "dash-menu-chev", "aria-hidden": "true" }, "\u25be"));
-
-  const sidebar = h("aside", { class: "dash-side", "aria-label": t("dash_nav_dashboard") },
-    h("div", { class: "dash-side-brand" },
-      h("span", { class: "dash-logo-wrap", "aria-hidden": "true" }, icon(ICONS.scales, 26)),
-      h("div", { class: "dash-brand-text" },
-        h("span", { class: "dash-brand-name" }, "INSAF DASTAK"),
-        h("span", { class: "dash-brand-sub", lang: "ur", dir: "rtl" }, "وفاقی و صوبائی قانونی معاونت")),
-      menuBtn),
-    searchWrap,
-    h("div", { class: "dash-side-nav", id: "dash-side-nav" },
-      h("div", { class: "dash-group" },
-        groupHead(t("dash_side_overview")),
-        h("span", { class: "dash-link active", "aria-current": "page" }, sideItem(t("dash_nav_dashboard"), "dashboard")),
-        howBtn,
-        navChat),
-      h("div", { class: "dash-group" },
-        groupHead(t("dash_side_ai"), t("dash_side_links")),
-        navKb, navEmbed),
-      h("div", { class: "dash-group" },
-        groupHead(t("dash_side_workspace"), t("dash_side_links")),
-        navProfile, navLogout),
-      (navUsers || navPerms || navAudit || navSuper) ? h("div", { class: "dash-group" },
-        groupHead(t("dash_side_admin")),
-        navUsers, navPerms, navAudit, navSuper) : null),
-    byokSidebarBox(profileHost));
-
-  if (navKb) navKb.addEventListener("click", () => scrollToBlock(kbHost, ".kb-item-title, #kb_new_title"));
-  if (navEmbed) navEmbed.addEventListener("click", async () => {
-    const opened = await openEmbedForFirstKb();
-    if (!opened) scrollToBlock(kbHost);
-  });
-  navProfile.addEventListener("click", () => scrollToBlock(profileHost, "#prof_name"));
-
-  if (window.matchMedia("(max-width: 1100px)").matches) {
-    sidebar.classList.add("collapsed");
-    menuBtn.setAttribute("aria-expanded", "false");
-  }
-  menuBtn.addEventListener("click", () => {
-    const collapsed = sidebar.classList.toggle("collapsed");
-    menuBtn.setAttribute("aria-expanded", String(!collapsed));
+  const sidebar = portalSidebar("/dashboard", {
+    search: searchWrap,
+    footer: byokSidebarBox(profileHost),
+    onHow: (btn) => {
+      const open = howCard.hidden;
+      howCard.hidden = !open;
+      btn.setAttribute("aria-expanded", String(open));
+      if (open) scrollToBlock(howCard);
+    },
+    onKb: () => scrollToBlock(kbHost, ".kb-item-title, #kb_new_title"),
+    onEmbed: async () => {
+      const opened = await openEmbedForFirstKb();
+      if (!opened) scrollToBlock(kbHost);
+    },
+    onProfile: () => scrollToBlock(profileHost, "#prof_name"),
   });
 
   const list = h("div");
@@ -309,6 +220,7 @@ export function dashboard() {
           value: h("strong", { class: "metric-value" }, "100%"),
           badge: h("span", { class: "badge badge-ok metric-badge" }, t("dash_strict_ai")),
         })),
+      quickActions(),
       ragPipelineCard(),
       howCard,
       kbHost,

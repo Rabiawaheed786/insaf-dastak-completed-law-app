@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .auth import current_user
-from .cases import _labels, require_coordinator
+from .cases import _labels, require_admin_staff
 from .db import get_session, sync_role_id
 from .messages import fail, pick_lang
 from .models import (Assignment, AuditLog, AvailabilitySlot, Case, CaseEvent, LawyerProfile, User, utcnow)
@@ -196,9 +196,9 @@ def suspend(pid: int, data: ReasonIn, admin: User = Depends(require_admin),
     return _profile_view(p)
 
 
-# ---------- coordinator: offer ----------
-@router.get("/coord/lawyers")
-def coord_lawyers(_: User = Depends(require_coordinator), db: Session = Depends(get_session)):
+# ---------- admin: offer ----------
+@router.get("/admin/lawyers/verified")
+def verified_lawyers(_: User = Depends(require_admin_staff), db: Session = Depends(get_session)):
     out = []
     for p in db.exec(select(LawyerProfile).where(LawyerProfile.verification_status == "verified")).all():
         u = db.get(User, p.user_id)
@@ -214,10 +214,10 @@ class AssignIn(BaseModel):
     expires_in_days: int = 3
 
 
-@router.post("/coord/requests/{tracking_no}/assign", status_code=201)
-def assign(tracking_no: str, data: AssignIn, coord: User = Depends(require_coordinator),
+@router.post("/admin/requests/{tracking_no}/assign", status_code=201)
+def assign(tracking_no: str, data: AssignIn, actor: User = Depends(require_admin_staff),
            db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
-    lang = x_lang or coord.language
+    lang = x_lang or actor.language
     expire_stale(db)
     c = db.exec(select(Case).where(Case.tracking_no == tracking_no.upper())).first()
     if not c:
@@ -236,26 +236,26 @@ def assign(tracking_no: str, data: AssignIn, coord: User = Depends(require_coord
     if db.exec(select(Assignment).where(Assignment.request_id == c.id, Assignment.status.in_(ACTIVE))).first():
         raise fail(409, "assignment_exists", lang)
     days = min(max(data.expires_in_days, 1), 14)
-    a = Assignment(request_id=c.id, lawyer_profile_id=p.id, offered_by=coord.id,
+    a = Assignment(request_id=c.id, lawyer_profile_id=p.id, offered_by=actor.id,
                    expires_at=utcnow() + timedelta(days=days))
     db.add(a)
     db.add(CaseEvent(request_id=c.id, event_type="lawyer_offered"))
-    db.add(AuditLog(actor_id=coord.id, action="assignment_offered", detail=c.tracking_no))
+    db.add(AuditLog(actor_id=actor.id, action="assignment_offered", detail=c.tracking_no))
     db.commit()
     db.refresh(a)
     return {"assignment_id": a.id, "status": a.status, "expires_at": a.expires_at.isoformat()}
 
 
-@router.post("/coord/assignments/{aid}/revoke")
-def revoke(aid: int, coord: User = Depends(require_coordinator), db: Session = Depends(get_session),
+@router.post("/admin/assignments/{aid}/revoke")
+def revoke(aid: int, actor: User = Depends(require_admin_staff), db: Session = Depends(get_session),
            x_lang: str | None = Header(default=None)):
-    lang = x_lang or coord.language
+    lang = x_lang or actor.language
     a = db.get(Assignment, aid)
     if not a:
         raise fail(404, "not_found", lang)
     if a.status not in ACTIVE:
         raise fail(409, "not_pending", lang)
-    revoke_active(db, db.get(Case, a.request_id), "coordinator_revoked", coord.id)
+    revoke_active(db, db.get(Case, a.request_id), "assignment_revoked", actor.id)
     db.commit()
     return {"assignment_id": a.id, "status": "revoked"}
 

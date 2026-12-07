@@ -19,7 +19,7 @@ def make_role(email, role):
         db.commit()
 
 
-def staff(email="coord@example.com", role="coordinator"):
+def staff(email="staff@example.com", role="admin"):
     c = TestClient(app)
     signup(c, email)
     make_role(email, role)
@@ -35,7 +35,7 @@ def case_for(client, consent=False):
 
 def ref(coord, tn, key="ref-key-12345", **kw):
     body = {"target": "Free Legal Centre", "status": "attempted", **kw}
-    return coord.post(f"/api/coord/requests/{tn}/referrals", json=body, headers={"Idempotency-Key": key})
+    return coord.post(f"/api/admin/requests/{tn}/referrals", json=body, headers={"Idempotency-Key": key})
 
 
 def test_consent_user_only_and_default_off(client):
@@ -94,29 +94,29 @@ def test_failed_referral_visible_to_user_but_reason_private(client):
     got = client.get(f"/api/requests/{d['id']}").json()
     assert got["referral_status"] == "failed" and "kamyab nahi hui" in got["next_action"]
     assert "internal note" not in client.get(f"/api/requests/{d['id']}").text
-    assert "internal note" in coord.get(f"/api/coord/requests/{d['tracking_no']}").text
+    assert "internal note" in coord.get(f"/api/admin/requests/{d['tracking_no']}").text
 
 
 def test_only_staff_can_record_referrals_and_view(client):
     signup(client, "one@example.com")
     d = case_for(client, consent=True)
     assert ref(client, d["tracking_no"]).status_code == 403
-    assert client.get(f"/api/coord/requests/{d['tracking_no']}").status_code == 403
+    assert client.get(f"/api/admin/requests/{d['tracking_no']}").status_code == 403
     assert ref(TestClient(app), d["tracking_no"]).status_code == 401
 
 
-def test_coordinator_sees_summary_only_with_consent_and_is_audited(client):
+def test_admin_sees_summary_only_with_consent_and_is_audited(client):
     signup(client, "one@example.com")
     no = case_for(client)
     coord = staff()
-    v = coord.get(f"/api/coord/requests/{no['tracking_no']}").json()
+    v = coord.get(f"/api/admin/requests/{no['tracking_no']}").json()
     assert "summary" not in v and "statement" not in v
     yes = post(client, key="second-key-123").json()
     client.put(f"/api/requests/{yes['id']}/consent", json={"referral": True})
-    v2 = coord.get(f"/api/coord/requests/{yes['tracking_no']}").json()
+    v2 = coord.get(f"/api/admin/requests/{yes['tracking_no']}").json()
     assert v2["summary"] == BODY["summary"] and "statement" not in v2
     with Session(engine) as db:
-        assert len(db.exec(select(AuditLog).where(AuditLog.action == "coordinator_viewed")).all()) == 2
+        assert len(db.exec(select(AuditLog).where(AuditLog.action == "case_viewed")).all()) == 2
 
 
 def test_overdue_queue_and_alternatives(client):
@@ -129,7 +129,7 @@ def test_overdue_queue_and_alternatives(client):
         db.add(c)
         db.commit()
     coord = staff()
-    q = coord.get("/api/coord/queue").json()
+    q = coord.get("/api/admin/queue").json()
     assert q["overdue_count"] == 1 and q["unassigned"][0]["overdue"] is True
     got = client.get(f"/api/requests/{d['id']}").json()
     assert got["alternatives_suggested"] is True and "Intezar na karein" in got["next_action"]
@@ -145,7 +145,7 @@ def test_close_removes_from_queue_and_blocks_referral(client):
     assert other.post(f"/api/requests/{d['id']}/close").status_code == 404
     assert client.post(f"/api/requests/{d['id']}/close").json()["status"] == "closed"
     assert client.post(f"/api/requests/{d['id']}/close").status_code == 200  # dobara bhi theek
-    assert coord.get("/api/coord/queue").json()["unassigned"] == []
+    assert coord.get("/api/admin/queue").json()["unassigned"] == []
     assert ref(coord, d["tracking_no"]).status_code == 409
     assert client.put(f"/api/requests/{d['id']}/consent", json={"referral": False}).status_code == 409
 
@@ -170,11 +170,11 @@ def test_admin_roles_and_cli(client):
     signup(TestClient(app), "worker@example.com")
     assert make_admin("boss@example.com") is True and make_admin("nobody@example.com") is False
     assert client.put("/api/admin/users/role", json={"email": "worker@example.com", "role": "lawyer"}).status_code == 422
-    assert client.put("/api/admin/users/role", json={"email": "ghost@example.com", "role": "coordinator"}).status_code == 404
-    assert client.put("/api/admin/users/role", json={"email": "worker@example.com", "role": "coordinator"}).status_code == 200
+    assert client.put("/api/admin/users/role", json={"email": "ghost@example.com", "role": "admin"}).status_code == 404
+    assert client.put("/api/admin/users/role", json={"email": "worker@example.com", "role": "admin"}).status_code == 200
     w = TestClient(app)
     w.post("/api/auth/login", json={"email": "worker@example.com", "password": "strongpass1"})
-    assert w.get("/api/coord/queue").status_code == 200
+    assert w.get("/api/admin/queue").status_code == 200
 
 
 def test_consent_and_referrals_survive_restart(client):

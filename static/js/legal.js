@@ -91,8 +91,8 @@ export function legalHelp() {
           navLink("#/settings", "nav_settings"),
           navLink("#/lawyer", "nav_lawyer"),
           navLink("#/scam", "ai_scam_link"),
-          ["coordinator", "admin"].includes(state.user && state.user.role) ? navLink("#/coord", "nav_coord") : null,
-          state.user && state.user.role === "admin" ? navLink("#/admin", "nav_admin") : null))),
+          state.user && ["admin", "super_admin"].includes(state.user.role) ? navLink("#/admin/roles", "nav_role_management") : null,
+          state.user && ["admin", "super_admin"].includes(state.user.role) ? navLink("#/admin", "nav_admin") : null))),
     h("div", { class: "ai-side-foot" },
       h("p", {}, t("ai_history_hint")),
       logoutBtn()));

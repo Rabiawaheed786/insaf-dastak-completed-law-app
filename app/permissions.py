@@ -11,6 +11,7 @@ from .db import get_session, module_enabled
 from .messages import fail
 from .models import AuditLog, Module, Role, RolePermission, User
 from .rbac import require_permission, require_super_admin
+from .revisions import record_revision
 
 PermissionModule = Literal["dashboard", "documents", "rag_chat", "users", "roles_permissions",
                           "knowledge_base", "requests"]
@@ -18,7 +19,9 @@ MODULES = ("dashboard", "documents", "rag_chat", "users", "roles_permissions",
            "knowledge_base", "requests")
 FLAGS = ("can_view", "can_create", "can_edit", "can_delete")
 DEFAULT_PERMISSIONS = {
-    "super_admin": {module: (True, True, True, True) for module in MODULES},
+    # Log Management nav/endpoint ka darwaza: admins login logs dekh sakte hain (view-only).
+    "super_admin": {**{module: (True, True, True, True) for module in MODULES},
+                    "login_logs": (True, True, True, True)},
     "admin": {
         "dashboard": (True, False, False, False),
         "documents": (True, True, True, True),
@@ -27,6 +30,7 @@ DEFAULT_PERMISSIONS = {
         "roles_permissions": (True, False, False, False),
         "knowledge_base": (True, True, True, True),
         "requests": (True, True, True, True),
+        "login_logs": (True, False, False, False),
     },
     "user": {
         "dashboard": (False, False, False, False),
@@ -38,6 +42,7 @@ DEFAULT_PERMISSIONS = {
         "knowledge_base": (True, False, False, False),
         # Apni request bana/see sakta hai; sab requests dekhna/manage karna admin ka kaam.
         "requests": (True, True, False, False),
+        "login_logs": (False, False, False, False),
     },
 }
 
@@ -126,6 +131,9 @@ def update_role_permission(role_id: int, module: str, data: PermissionIn,
         for flag, value in values.items():
             setattr(row, flag, value)
         db.add(row)
+        record_revision(db, admin.id, role.id, "permissions_updated",
+                        {"role": role.role, "module": module, **before},
+                        {"role": role.role, "module": module, **values})
         db.add(AuditLog(actor_id=admin.id, action="role_permissions_updated", detail=json.dumps(
             {"role_id": role.id, "module": module, "before": before, "after": values}, sort_keys=True)))
         db.commit()

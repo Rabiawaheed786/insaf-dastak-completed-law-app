@@ -1,11 +1,11 @@
-"""Admin/coordinator AI provider settings. Key sirf encrypted save hoti hai aur response mein masked jati hai."""
+"""Admin AI provider settings. Key sirf encrypted save hoti hai aur response mein masked jati hai."""
 import re
 
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from .cases import require_coordinator
+from .cases import require_admin_staff
 from .crypto import decrypt_secret, encrypt_secret
 from .db import get_session
 from .messages import fail
@@ -37,12 +37,12 @@ def _public(db: Session) -> dict:
 
 
 @router.get("/ai-config")
-def get_ai_config(_: User = Depends(require_coordinator), db: Session = Depends(get_session)):
+def get_ai_config(_: User = Depends(require_admin_staff), db: Session = Depends(get_session)):
     return _public(db)
 
 
 @router.put("/ai-config")
-def save_ai_config(data: AIConfigIn, user: User = Depends(require_coordinator),
+def save_ai_config(data: AIConfigIn, user: User = Depends(require_admin_staff),
                    db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = x_lang or user.language
     provider = data.provider_name.strip().lower()

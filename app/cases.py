@@ -13,7 +13,7 @@ from .db import get_session
 from .messages import fail, pick_lang
 from .models import (Assignment, AuditLog, AvailabilitySlot, Case, CaseEvent, LawyerProfile, OfficialContact,
                      Referral, User, utcnow)
-from .rbac import require_permission
+from .rbac import ADMIN_ROLES, require_permission
 
 router = APIRouter(prefix="/api", tags=["requests"])
 
@@ -267,15 +267,16 @@ def close_request(case_id: int, user: User = Depends(require_permission("request
     return _view(c, db, lang, full=True)
 
 
-def require_coordinator(user: User = Depends(current_user),
+def require_admin_staff(user: User = Depends(current_user),
                         x_lang: str | None = Header(default=None)) -> User:
-    if user.role not in ("coordinator", "admin", "super_admin"):
+    """Case queue: sirf admin/super_admin."""
+    if user.role not in ADMIN_ROLES:
         raise fail(403, "forbidden", x_lang or user.language)
     return user
 
 
-@router.get("/coord/queue")
-def coordinator_queue(_: User = Depends(require_coordinator), db: Session = Depends(get_session)):
+@router.get("/admin/queue")
+def case_queue(_: User = Depends(require_admin_staff), db: Session = Depends(get_session)):
     """Unassigned queue. Sirf tracking, category, shehar aur intezar ke din; bayan nahi."""
     rows = db.exec(select(Case).where(Case.lawyer_status == "not_assigned",
                                       Case.status == "saved").order_by(Case.id)).all()

@@ -1,15 +1,15 @@
-"""Coordinator ki daily aur weekly reports. Sirf ginti aur tracking number: bayan, summary, email nahi."""
+"""Admin daily aur weekly reports. Sirf ginti aur tracking number: bayan, summary, email nahi."""
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
-from .cases import require_coordinator
+from .cases import require_admin_staff
 from .config import settings
 from .db import get_session
 from .models import Assignment, Case, CaseEvent, LawyerProfile, User, utcnow
 
-router = APIRouter(prefix="/api/coord/reports", tags=["reports"])
+router = APIRouter(prefix="/api/admin/reports", tags=["reports"])
 
 
 def _open_unassigned(db: Session):
@@ -18,7 +18,7 @@ def _open_unassigned(db: Session):
 
 
 @router.get("/daily")
-def daily(_: User = Depends(require_coordinator), db: Session = Depends(get_session)):
+def daily(_: User = Depends(require_admin_staff), db: Session = Depends(get_session)):
     now = utcnow()
     offered = {a.request_id for a in db.exec(select(Assignment).where(Assignment.status == "offered")).all()}
     items = [{"tracking_no": c.tracking_no, "category": c.category, "city": c.city,
@@ -32,7 +32,7 @@ def daily(_: User = Depends(require_coordinator), db: Session = Depends(get_sess
 
 
 @router.get("/weekly")
-def weekly(_: User = Depends(require_coordinator), db: Session = Depends(get_session)):
+def weekly(_: User = Depends(require_admin_staff), db: Session = Depends(get_session)):
     now = utcnow()
     since = now - timedelta(days=7)
     pending = _open_unassigned(db)

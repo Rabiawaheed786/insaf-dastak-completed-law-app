@@ -39,7 +39,8 @@ def collection_name(kb: KnowledgeBase, embedder: str, dim: int) -> str:
 
 def scope(kb: KnowledgeBase, chunk_id: int | None = None) -> dict:
     conditions = [{"key": "user_id", "match": {"value": kb.user_id}},
-                  {"key": "collection_id", "match": {"value": kb.id}}]
+                  {"key": "collection_id", "match": {"value": kb.id}},
+                  {"key": "knowledge_base_id", "match": {"value": kb.id}}]
     if chunk_id is not None:
         conditions.append({"key": "chunk_id", "match": {"value": chunk_id}})
     return {"must": conditions}
@@ -73,7 +74,7 @@ def upsert(kb: KnowledgeBase, chunks: list[KnowledgeChunk]):
         for start in range(0, len(rows), 128):
             points = [{"id": c.id, "vector": np.frombuffer(c.embedding, dtype=np.float32).tolist(),
                        "payload": {"user_id": kb.user_id, "collection_id": kb.id, "kb_id": kb.id,
-                                   "chunk_id": c.id, "embedder": c.embedder}}
+                                   "knowledge_base_id": kb.id, "chunk_id": c.id, "embedder": c.embedder}}
                       for c in rows[start:start + 128]]
             _request("PUT", path, {"points": points})
 
@@ -89,6 +90,7 @@ def search(kb: KnowledgeBase, embedder: str, vector: np.ndarray) -> list[tuple[i
         for point in result["points"]:
             payload = point["payload"]
             if (payload.get("user_id") == kb.user_id and payload.get("collection_id") == kb.id
+                    and payload.get("knowledge_base_id") == kb.id
                     and payload.get("embedder") == embedder and payload.get("chunk_id") == point["id"]):
                 hits.append((int(point["id"]), float(point["score"])))
         return hits

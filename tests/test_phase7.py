@@ -143,9 +143,9 @@ def test_important_updates_always_reach_dashboard_and_only_owner(client):
     assert d["tracking_no"] not in first["preview"] and first["preview"] == "Aap ki request mein update hai."
     assert "qubool" in first["body"]
     assert len(client.get("/api/notifications").json()["notifications"]) == 1  # dobara dekhne se duplicate nahi
-    coord.post(f"/api/coord/assignments/{aid}/revoke")
+    coord.post(f"/api/admin/assignments/{aid}/revoke")
     kinds = [x["body"] for x in client.get("/api/notifications").json()["notifications"]]
-    assert len(kinds) == 2 and any("coordinator ki queue" in k for k in kinds)
+    assert len(kinds) == 2 and any("admin team ki queue" in k for k in kinds)
     other = TestClient(app)
     signup(other, "stranger@example.com")
     assert other.get("/api/notifications").json()["notifications"] == []
@@ -172,7 +172,6 @@ def test_admin_job_run_expires_offer_without_any_user_action(client):
         a.expires_at = utcnow() - timedelta(hours=1)
         db.add(a)
         db.commit()
-    assert coord.post("/api/admin/jobs/run").status_code == 403
     assert client.post("/api/admin/jobs/run").status_code == 403
     r = admin.post("/api/admin/jobs/run")
     assert r.status_code == 200 and r.json()["offers_expired"] == 1
@@ -201,27 +200,27 @@ def test_scheduler_starts_and_stops_and_tick_runs(client, monkeypatch):
     _tick()  # seedha bhi chal jata hai
 
 
-# ---------------- coordinator reports ----------------
-def test_coordinator_reports_have_counts_not_personal_details(client):
+# ---------------- admin reports ----------------
+def test_admin_reports_have_counts_not_personal_details(client):
     d, lc, pid, coord, aid, admin = setup_offer(client)
     with Session(engine) as db:
         c = db.exec(select(Case)).one()
         c.created_at = utcnow() - timedelta(days=9)
         db.add(c)
         db.commit()
-    day = coord.get("/api/coord/reports/daily")
+    day = coord.get("/api/admin/reports/daily")
     assert day.status_code == 200
     j = day.json()
     assert j["unassigned_count"] == 1 and j["overdue_count"] == 1 and j["unassigned"][0]["offer_pending"] is True
-    wk = coord.get("/api/coord/reports/weekly").json()
+    wk = coord.get("/api/admin/reports/weekly").json()
     assert wk["pending_requests"] == 1 and wk["pending_by_category"] == {"property": 1}
     assert wk["lawyer_workload"][0]["active_cases"] == 1
-    for text in (day.text, coord.get("/api/coord/reports/weekly").text):
+    for text in (day.text, coord.get("/api/admin/reports/weekly").text):
         for secret in ("user@example.com", "lawyer@example.com", "qabza", "summary", "statement", "@"):
             assert secret not in text
     for c in (client, lc, TestClient(app)):
-        assert c.get("/api/coord/reports/daily").status_code in (401, 403)
-        assert c.get("/api/coord/reports/weekly").status_code in (401, 403)
+        assert c.get("/api/admin/reports/daily").status_code in (401, 403)
+        assert c.get("/api/admin/reports/weekly").status_code in (401, 403)
 
 
 # ---------------- availability ----------------
@@ -358,7 +357,7 @@ def test_slot_reopens_when_lawyer_access_is_removed(client):
     d, lc, pid, coord, aid, admin, slots = booked_setup(client)
     tn, s1 = d["tracking_no"], slots["open_slots"][0]["id"]
     client.post(f"/api/cases/{tn}/slots/{s1}/book")
-    coord.post(f"/api/coord/assignments/{aid}/revoke")
+    coord.post(f"/api/admin/assignments/{aid}/revoke")
     with Session(engine) as db:
         s = db.get(AvailabilitySlot, s1)
         assert s.status == "open" and s.booked_request_id is None

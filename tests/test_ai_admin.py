@@ -24,7 +24,7 @@ def make_role(email, role):
         db.commit()
 
 
-def staff(role="coordinator"):
+def staff(role="admin"):
     email = f"{role}@example.com"
     c = TestClient(app)
     signup(c, email)
@@ -84,7 +84,7 @@ def test_only_staff_can_read_or_change_ai_config(client):
     signup(client, "plain@example.com")
     assert client.get("/api/admin/ai-config").status_code == 403
     assert save(client).status_code == 403
-    assert staff("coordinator").get("/api/admin/ai-config").status_code == 200
+    assert staff("admin").get("/api/admin/ai-config").status_code == 200
 
 
 class Capture:

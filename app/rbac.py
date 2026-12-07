@@ -11,8 +11,9 @@ from .models import Role, RolePermission, User
 USER = "user"
 SUPER_ADMIN = "super_admin"
 LEGACY_ADMIN = "admin"
-STAFF_ROLES = (SUPER_ADMIN, LEGACY_ADMIN, "coordinator", "lawyer")
+STAFF_ROLES = (SUPER_ADMIN, LEGACY_ADMIN, "lawyer")
 ADMIN_ROLES = (SUPER_ADMIN, LEGACY_ADMIN)  # purana admin bhi admin ke kaam kar sakta hai
+BUILTIN_ROLES = {USER, LEGACY_ADMIN, SUPER_ADMIN}
 
 
 def get_current_user(user: User = Depends(current_user)) -> User:

@@ -178,30 +178,68 @@ export const signup = () => authForm("signup");
 
 function twoFactorScreen(data) {
   const setup = data.status === "2fa_setup";
+  let useRecovery = false;
   const error = h("div");
   const input = h("input", { id: "otp_code", name: "otp_code", type: "text", inputmode: "numeric",
     autocomplete: "one-time-code", maxlength: 6, pattern: "[0-9]{6}", required: true,
     "aria-describedby": "otp_hint" });
+  const label = h("label", { for: "otp_code" }, t("twofa_code_label"));
+  const hint = h("p", { class: "hint", id: "otp_hint" }, t("twofa_code_hint"));
   const btn = h("button", { class: "btn", type: "submit" }, t("otp_submit"));
   const cancel = h("button", { class: "btn secondary", type: "button" }, t("twofa_cancel"));
+  const switchBtn = setup ? null : h("button", { class: "btn secondary", type: "button" }, t("twofa_recovery_switch"));
   cancel.addEventListener("click", async () => {
     await api("POST", "/api/auth/logout");
     state.user = null;
     state.pending = null;
     go("#/login");
   });
+  const applyMode = () => {
+    error.replaceChildren();
+    input.value = "";
+    if (useRecovery) {
+      input.removeAttribute("pattern");
+      input.setAttribute("maxlength", "20");
+      input.setAttribute("inputmode", "text");
+      input.setAttribute("autocomplete", "off");
+      label.textContent = t("twofa_recovery_use_code");
+      hint.textContent = t("twofa_recovery_hint");
+      btn.textContent = t("twofa_recovery_submit");
+      switchBtn.textContent = t("twofa_recovery_back");
+    } else {
+      input.setAttribute("pattern", "[0-9]{6}");
+      input.setAttribute("maxlength", "6");
+      input.setAttribute("inputmode", "numeric");
+      input.setAttribute("autocomplete", "one-time-code");
+      label.textContent = t("twofa_code_label");
+      hint.textContent = t("twofa_code_hint");
+      btn.textContent = t("otp_submit");
+      switchBtn.textContent = t("twofa_recovery_switch");
+    }
+    input.focus();
+  };
+  if (switchBtn) switchBtn.addEventListener("click", () => { useRecovery = !useRecovery; applyMode(); });
   const form = h("form", { novalidate: true },
-    h("label", { for: "otp_code" }, t("twofa_code_label")),
+    label,
     input,
-    h("p", { class: "hint", id: "otp_hint" }, t("twofa_code_hint")),
+    hint,
     error,
-    h("div", { class: "row" }, btn, cancel));
+    h("div", { class: "row" }, btn, switchBtn, cancel));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     error.replaceChildren();
-    const code = input.value.replace(/\D/g, "");
-    if (code.length !== 6) { error.append(alertBox(t("twofa_code_local"))); return; }
-    const r = await withLoading(btn, t("loading"), () => api("POST", "/api/auth/2fa/verify", { code }));
+    let r;
+    if (useRecovery) {
+      const code = input.value.trim();
+      if (code.replace(/[^a-z0-9]/gi, "").length !== 8) {
+        error.append(alertBox(t("twofa_recovery_local"))); return;
+      }
+      r = await withLoading(btn, t("loading"), () => api("POST", "/api/auth/2fa/recovery", { code }));
+    } else {
+      const code = input.value.replace(/\D/g, "");
+      if (code.length !== 6) { error.append(alertBox(t("twofa_code_local"))); return; }
+      r = await withLoading(btn, t("loading"), () => api("POST", "/api/auth/2fa/verify", { code }));
+    }
     if (!r.ok) { error.append(alertBox(errorText(r))); input.value = ""; input.focus(); return; }
     state.pending = null;
     state.user = r.data;
@@ -210,6 +248,7 @@ function twoFactorScreen(data) {
     state.next = null;
     go(next);
   });
+  const codes = setup && Array.isArray(data.recovery_codes) ? data.recovery_codes : [];
   return h("section", { class: "auth-wrap" },
     h("a", { class: "back-link auth-back", href: "#/login" }, t("to_login")),
     h("div", { class: "card auth-card" },
@@ -220,6 +259,12 @@ function twoFactorScreen(data) {
         h("img", { src: data.qr_svg, alt: t("twofa_qr_alt"), width: 220, height: 220 }),
         h("p", { class: "hint" }, t("twofa_manual")),
         h("code", { class: "otp-secret" }, data.secret)) : null,
+      codes.length ? h("div", { class: "recovery-codes" },
+        h("h2", {}, t("twofa_recovery_title")),
+        h("p", { class: "hint" }, t("twofa_recovery_lead")),
+        h("div", { class: "recovery-code-list" },
+          codes.map((code) => h("code", { class: "recovery-code" }, code))),
+        h("p", { class: "hint" }, t("twofa_recovery_once"))) : null,
       form));
 }
 

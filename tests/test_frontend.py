@@ -49,7 +49,7 @@ def test_every_key_used_in_code_exists_in_both_languages():
         used |= set(re.findall(r'\bt\("([a-z0-9_]+)"\)', src))
         for pair in re.findall(r't\([a-z]+ \? "([a-z0-9_]+)" : "([a-z0-9_]+)"\)', src):
             used |= set(pair)
-    used |= {"role_user", "role_lawyer", "role_coordinator", "role_admin"}  # t("role_" + role)
+    used |= {"role_user", "role_lawyer", "role_admin"}  # t("role_" + role)
     assert len(used) > 30
     assert not {k for k in used if k not in UR or k not in EN}
 
@@ -106,7 +106,7 @@ def test_signup_and_logout_redirect_with_clear_feedback():
     assert 'api("POST", "/api/auth/logout")' in common
     assert 'location.hash = "#/login"' in common  # logout ke baad login screen
     assert "logout_success" in common and 'document.getElementById("nav").replaceChildren()' in common
-    for name in ("app.js", "user.js", "legal.js"):
+    for name in ("app.js", "layout.js", "legal.js"):
         assert "signOut" in JS[name], name  # har logout button wahi raasta use kare
     assert "signup_created_redirect" in JS["views.js"] and 'go("#/login")' in JS["views.js"]
     assert "signup_login_notice" in JS["views.js"]  # login screen par tasdeeqi paigham

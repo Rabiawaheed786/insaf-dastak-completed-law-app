@@ -1,6 +1,7 @@
 import { api, apiUpload, errorText } from "./api.js";
-import { alertBox, ask, fill, link } from "./common.js";
+import { alertBox, ask, chip, fill, link, when } from "./common.js";
 import { h, withLoading } from "./dom.js";
+import { buildForm } from "./forms.js";
 import { getLang, t } from "./i18n.js";
 import { can, state } from "./state.js";
 
@@ -90,10 +91,20 @@ export function kbCard(onData) {
     listMsg.append(h("div", { class: "success" }, t("kb_deleted")));
   };
 
+  const focusCreate = () => {
+    titleIn.focus();
+    titleIn.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   const render = () => {
+    const canCreate = can("knowledge_base", "create");
+    const cta = canCreate ? h("button", { class: "btn secondary small", type: "button" }, t("kb_empty_cta")) : null;
+    if (cta) cta.addEventListener("click", focusCreate);
     listBox.replaceChildren(currentList.length
       ? h("div", { class: "kb-items" }, currentList.map((kb) => kbItem(kb, load, deleted)))
-      : h("p", { class: "empty" }, t(can("knowledge_base", "create") ? "kb_empty" : "kb_empty_read")));
+      : h("div", { class: "kb-empty-cta" },
+          h("p", { class: "empty" }, t(canCreate ? "kb_empty" : "kb_empty_read")),
+          cta));
     if (onData) onData(currentList);
   };
 
@@ -386,49 +397,274 @@ export async function openEmbedForFirstKb() {
   return true;
 }
 
-// ---------------- Screen 2: RAG chat with sidebar + system prompt ----------------
+// ---------------- Screen: Knowledge Base hub (list + create + delete) ----------------
+export function kbListPage() {
+  const createBtn = can("knowledge_base", "create")
+    ? h("button", { class: "btn small", type: "button", "aria-expanded": "false" }, t("kb_create")) : null;
+  const root = h("section", {},
+    h("div", { class: "page-head" },
+      h("span", { class: "eyebrow" }, t("nav_kb")),
+      h("h1", {}, t("kb_title")),
+      h("p", { class: "meta" }, t("kb_hub_lead")),
+      createBtn ? h("div", { class: "row" }, createBtn) : null));
+  const formHost = h("div");
+  const host = h("div");
+  formHost.hidden = true;
+  root.append(formHost, host);
+
+  const load = () => fill(host, async () => {
+    const r = await api("GET", "/api/kb");
+    if (!r.ok) return alertBox(errorText(r));
+    return kbListTable(r.data.knowledge_bases, load, createBtn ? openCreate : null);
+  });
+
+  const openCreate = () => {
+    formHost.hidden = false;
+    createBtn.setAttribute("aria-expanded", "true");
+    formHost.replaceChildren();
+    const f = buildForm([
+      { id: "title", label: t("kb_name"), hint: t("kb_name_ph"), attrs: { maxlength: 80 } },
+      { id: "description", label: t("kb_description"), type: "textarea", rows: 2, maxlength: 300, hint: t("kb_desc_hint") },
+    ], "kb_create_btn", (v) => api("POST", "/api/kb", { title: v.title, description: v.description }),
+    { reset: true, onDone: () => { formHost.hidden = true; formHost.replaceChildren(); createBtn.setAttribute("aria-expanded", "false"); load(); } });
+    formHost.replaceChildren(h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, t("kb_create"))), f.el));
+    f.inputs.title.focus();
+  };
+
+  if (createBtn) createBtn.addEventListener("click", () => {
+    const show = formHost.hidden;
+    if (show) openCreate();
+    else {
+      formHost.hidden = true;
+      formHost.replaceChildren();
+      createBtn.setAttribute("aria-expanded", "false");
+    }
+  });
+  load();
+  return root;
+}
+
+function kbListTable(kbs, reload, onCreate) {
+  const head = h("div", { class: "card-head" }, h("h2", {}, t("kb_title")), chip(String(kbs.length), "neutral"));
+  if (!kbs.length) {
+    const cta = onCreate ? h("button", { class: "btn secondary small", type: "button" }, t("kb_empty_cta")) : null;
+    if (cta) cta.addEventListener("click", onCreate);
+    return h("div", { class: "card" }, head,
+      h("div", { class: "kb-empty-cta" }, h("p", { class: "empty" }, t(onCreate ? "kb_empty" : "kb_empty_read")), cta));
+  }
+  const rows = kbs.map((kb) => {
+    const note = h("p", { class: "hint sa-row-note" });
+    const open = h("a", { class: "kb-item-title", href: `#/kb/${kb.id}` }, kb.title);
+    const chat = h("a", { class: "btn ghost small", href: `#/kb-chat/${kb.id}` }, t("kb_chat"));
+    const delBtn = can("knowledge_base", "delete")
+      ? h("button", { class: "btn ghost small danger-text icon-btn", type: "button", title: t("kb_delete"),
+        "aria-label": `${t("kb_delete")} ${kb.title}` }, trashIcon()) : null;
+    if (delBtn) delBtn.addEventListener("click", async () => {
+      if (delBtn.disabled || !ask("kb_delete_confirm")) return;
+      delBtn.disabled = true;
+      delBtn.setAttribute("aria-busy", "true");
+      let r;
+      try { r = await api("DELETE", `/api/kb/${kb.id}`); }
+      finally { delBtn.disabled = false; delBtn.removeAttribute("aria-busy"); }
+      if (!r || !r.ok) { note.textContent = r ? errorText(r) : ""; return; }
+      reload();
+    });
+    return h("tr", {},
+      h("td", {}, h("div", { class: "sa-user-cell" }, open,
+        h("span", { class: "hint" }, kb.description || t("kb_no_description")))),
+      h("td", {}, kb.documents),
+      h("td", {}, kb.chunks),
+      h("td", {}, when(kb.created_at)),
+      h("td", {}, h("div", { class: "sa-row-action" }, chat, delBtn), note));
+  });
+  return h("div", { class: "card" }, head,
+    h("div", { class: "sa-table-wrap" },
+      h("table", { class: "sa-table" },
+        h("thead", {}, h("tr", {}, [t("kb_name"), t("kb_documents"), t("kb_chunks"), t("kb_created"),
+                                    t("sa_actions")].map((x) => h("th", {}, x)))),
+        h("tbody", {}, rows))));
+}
+
+// ---------------- Screen: one Knowledge Base, its documents + chunks ----------------
+export function kbDocsPage(id) {
+  const kbId = Number(id);
+  const root = h("section", {});
+  const headHost = h("div");
+  const uploadHost = h("div");
+  const docsHost = h("div");
+  const chunksHost = h("div");
+  root.append(headHost, uploadHost, docsHost, chunksHost);
+
+  const loadDocs = () => fill(docsHost, async () => {
+    const r = await api("GET", `/api/kb/${kbId}/documents`);
+    if (!r.ok) return alertBox(errorText(r));
+    return docsCard(kbId, r.data.documents, () => { loadDocs(); loadChunks(); });
+  });
+  const loadChunks = () => fill(chunksHost, async () => {
+    const r = await api("GET", `/api/kb/${kbId}/chunks`);
+    if (!r.ok) return alertBox(errorText(r));
+    return chunksCard(kbId, r.data.chunks, () => { loadChunks(); loadDocs(); });
+  });
+
+  fill(headHost, async () => {
+    const r = await api("GET", `/api/kb/${kbId}`);
+    if (!r.ok) return alertBox(errorText(r));
+    const kb = r.data;
+    uploadHost.replaceChildren(uploadCard(kbId, () => { loadDocs(); loadChunks(); }));
+    return h("div", { class: "page-head" },
+      h("span", { class: "eyebrow" }, t("nav_kb")),
+      h("h1", {}, kb.title),
+      h("p", { class: "meta" }, kb.description || t("kb_no_description")),
+      h("div", { class: "row" },
+        link(`#/kb-chat/${kb.id}`, t("kb_chat"), "btn secondary small"),
+        link("#/kb", t("kb_back_hub"), "btn ghost small")));
+  });
+  loadDocs();
+  loadChunks();
+  return root;
+}
+
+function uploadCard(kbId, refresh) {
+  const card = h("div", { class: "card" },
+    h("div", { class: "card-head" }, h("h2", {}, t("kb_upload_title"))));
+  if (!can("knowledge_base", "edit")) {
+    card.append(h("p", { class: "hint" }, t("kb_upload_readonly")));
+    return card;
+  }
+  const file = h("input", { type: "file", accept: "application/pdf", "aria-label": t("kb_upload_title") });
+  const consent = h("input", { id: "kb_docs_consent", type: "checkbox" });
+  const btn = h("button", { class: "btn small", type: "button" }, t("kb_upload_btn"));
+  const msg = h("div", { role: "status", "aria-live": "polite" });
+  btn.addEventListener("click", async () => {
+    msg.replaceChildren();
+    if (!file.files.length) { msg.append(alertBox(t("file_empty"))); return; }
+    const r = await withLoading(btn, t("kb_uploading"), () => apiUpload(`/api/kb/${kbId}/upload`, file.files[0],
+      { consent: consent.checked ? "true" : "false" }));
+    if (!r.ok) { msg.append(alertBox(errorText(r))); return; }
+    file.value = "";
+    msg.append(h("div", { class: "success" }, `${t("kb_uploaded")} (${r.data.chunks})`));
+    refresh();
+  });
+  card.append(
+    h("p", { class: "hint" }, t("kb_upload_hint")),
+    h("div", { class: "kb-upload-row" }, file, btn),
+    h("label", { class: "check", for: "kb_docs_consent" }, consent, h("span", { class: "inline" }, t("kb_consent"))),
+    msg);
+  return card;
+}
+
+function docsCard(kbId, docs, refresh) {
+  const head = h("div", { class: "card-head" }, h("h2", {}, t("kb_documents")), chip(String(docs.length), "neutral"));
+  if (!docs.length) return h("div", { class: "card" }, head, h("p", { class: "empty" }, t("kb_docs_empty")));
+  const rows = docs.map((d) => {
+    const note = h("p", { class: "hint sa-row-note" });
+    const delBtn = can("knowledge_base", "delete")
+      ? h("button", { class: "btn ghost small danger-text icon-btn", type: "button", title: t("kb_doc_delete"),
+        "aria-label": `${t("kb_doc_delete")} ${d.filename}` }, trashIcon()) : null;
+    if (delBtn) delBtn.addEventListener("click", async () => {
+      if (delBtn.disabled || !ask("kb_doc_delete_confirm")) return;
+      delBtn.disabled = true;
+      let r;
+      try { r = await api("DELETE", `/api/kb/${kbId}/documents/${d.document_id}`); }
+      finally { delBtn.disabled = false; }
+      if (!r || !r.ok) { note.textContent = r ? errorText(r) : ""; return; }
+      refresh();
+    });
+    return h("tr", {},
+      h("td", {}, d.filename),
+      h("td", {}, d.pages),
+      h("td", {}, when(d.created_at)),
+      h("td", {}, h("div", { class: "sa-row-action" }, delBtn), note));
+  });
+  return h("div", { class: "card" }, head,
+    h("div", { class: "sa-table-wrap" },
+      h("table", { class: "sa-table" },
+        h("thead", {}, h("tr", {}, [t("kb_doc_name"), t("kb_doc_pages"), t("kb_uploaded_on"), t("sa_actions")]
+          .map((x) => h("th", {}, x)))),
+        h("tbody", {}, rows))));
+}
+
+function chunksCard(kbId, chunks, refresh) {
+  const head = h("div", { class: "card-head" }, h("h2", {}, t("kb_chunks")), chip(String(chunks.length), "neutral"));
+  if (!chunks.length) return h("div", { class: "card" }, head, h("p", { class: "empty" }, t("kb_chunks_empty")));
+  return h("div", { class: "card" }, head,
+    h("div", { class: "kb-chunk-list" }, chunks.map((c) => {
+      const item = h("button", { class: "kb-chunk-item", type: "button" },
+        h("span", { class: "kb-chunk-meta" }, `#${c.chunk_id} \u00b7 ${t("legal_page")} ${c.page}`),
+        h("span", { class: "kb-chunk-text" }, c.text.slice(0, 200)));
+      item.addEventListener("click", () => openChunkEditor(kbId, c, refresh));
+      return item;
+    })));
+}
+
+function openChunkEditor(kbId, c, refresh) {
+  modalShell(`${t("kb_chunk_editor")} #${c.chunk_id}`, (box) => {
+    const ta = h("textarea", { id: "kb_doc_chunk_edit", rows: 9, maxlength: 8000, "aria-label": t("kb_chunk_text") });
+    ta.value = c.text;
+    const msg = h("div", { role: "status", "aria-live": "polite" });
+    const save = h("button", { class: "btn small", type: "button" }, t("kb_chunk_update"));
+    const del = can("knowledge_base", "delete") ? h("button", { class: "btn ghost small danger-text", type: "button" }, t("kb_chunk_delete")) : null;
+    save.addEventListener("click", async () => {
+      msg.replaceChildren();
+      const text = ta.value.trim();
+      if (!text) { msg.append(alertBox(t("kb_chunk_text"))); return; }
+      const r = await withLoading(save, t("loading"), () => api("PUT", `/api/kb/${kbId}/chunks/${c.chunk_id}`, { text }));
+      if (!r.ok) { msg.append(alertBox(errorText(r))); return; }
+      refresh();
+      msg.append(h("div", { class: "success" }, t("kb_chunk_saved")));
+    });
+    if (del) del.addEventListener("click", async () => {
+      if (!ask("kb_chunk_delete_confirm")) return;
+      const r = await withLoading(del, t("loading"), () => api("DELETE", `/api/kb/${kbId}/chunks/${c.chunk_id}`));
+      if (!r.ok) { msg.replaceChildren(alertBox(errorText(r))); return; }
+      refresh();
+      msg.replaceChildren(h("div", { class: "success" }, t("kb_chunk_saved")));
+    });
+    box.append(h("div", { class: "kb-editor" },
+      h("div", { class: "kb-chunk-meta" }, `#${c.chunk_id} \u00b7 ${t("legal_page")} ${c.page}`),
+      h("label", { class: "kb-editor-label", for: "kb_doc_chunk_edit" }, t("kb_chunk_editor")),
+      ta, msg, h("div", { class: "row" }, save, del)));
+    ta.focus();
+  });
+}
+
+// ---------------- Screen 2: RAG chat scoped to one selected knowledge base ----------------
 export function kbChat(id) {
   const kbId = id ? Number(id) : null;
-  const sideList = h("div", { class: "kb-side-list" });
-  const main = h("div", { class: "kb-chat-main" });
-  const root = h("section", { class: "kb-chat" },
-    h("aside", { class: "kb-chat-side", "aria-label": t("kb_list_title") },
-      h("div", { class: "card-head" },
-        h("h2", {}, t("kb_list_title")),
-        can("knowledge_base", "create") ? link("#/dashboard", "+", "btn ghost small") : null),
-      sideList),
-    main);
-
-  fill(sideList, async () => {
-    const r = await api("GET", "/collections");
+  const root = h("section", { class: "kb-chat-single" });
+  const host = h("div");
+  root.append(host);
+  fill(host, async () => {
+    const r = await api("GET", "/api/kb");
     if (!r.ok) return alertBox(errorText(r));
-    const kbs = r.data.collections;
+    const kbs = r.data.knowledge_bases;
     if (!kbs.length) {
-      main.replaceChildren(h("div", { class: "card" }, h("p", { class: "empty" }, t("kb_chat_no_kb")),
-        can("knowledge_base", "create") ? h("div", { class: "row" }, link("#/dashboard", t("kb_create"), "btn")) : null));
-      return h("p", { class: "ai-side-empty" }, t(can("knowledge_base", "create") ? "kb_empty" : "kb_empty_read"));
+      return h("div", { class: "card" }, h("p", { class: "empty" }, t("kb_chat_no_kb")),
+        h("div", { class: "row" }, link("#/kb", t("kb_create"), "btn")));
     }
-    if (!kbId) { location.replace(`#/kb-chat/${kbs[0].id}`); return null; }    const kb = kbs.find((x) => x.id === kbId);
-    if (!kb) { main.replaceChildren(h("div", { class: "card" }, h("p", { class: "empty" }, t("kb_not_found")),
-      h("div", { class: "row" }, link("#/kb-chat", t("kb_chat_select"), "btn secondary")))); return null; }
-    renderMain(kb);
-    return h("div", {}, kbs.map((x) => {
-      const a = h("a", { href: `#/kb-chat/${x.id}`, class: x.id === kb.id ? "kb-side-item active" : "kb-side-item" },
-        h("span", { class: "kb-side-title" }, x.title),
-        h("span", { class: "meta" }, `${t("kb_chunks")}: ${x.chunks}`));
-      return a;
-    }));
+    const kb = kbId ? kbs.find((x) => x.id === kbId) : kbs[0];
+    if (!kb) {
+      return h("div", { class: "card" }, h("p", { class: "empty" }, t("kb_not_found")),
+        h("div", { class: "row" }, link("#/kb-chat", t("kb_chat_select"), "btn secondary")));
+    }
+    return chatView(kb, kbs);
   });
   return root;
 
-  function renderMain(kb) {
+  function chatView(kb, kbs) {
+    const pick = h("select", { id: "kb_pick", "aria-label": t("kb_select_label") },
+      kbs.map((x) => h("option", { value: String(x.id) }, x.title)));
+    pick.value = String(kb.id);
+    pick.addEventListener("change", () => { location.hash = `#/kb-chat/${pick.value}`; });
+
     const system = h("textarea", { rows: 4, maxlength: 4000, "aria-label": t("kb_system_title") });
     system.value = kb.system_prompt || "";
     const saveBtn = h("button", { class: "btn secondary small", type: "button" }, t("kb_system_save"));
     const saveMsg = h("div", { role: "status", "aria-live": "polite" });
     saveBtn.addEventListener("click", async () => {
       saveMsg.replaceChildren();
-      const r = await withLoading(saveBtn, t("loading"), () => api("PUT", `/collections/${kb.id}`, { system_prompt: system.value }));
+      const r = await withLoading(saveBtn, t("loading"), () => api("PUT", `/api/kb/${kb.id}`, { system_prompt: system.value }));
       if (!r.ok) { saveMsg.append(alertBox(errorText(r))); return; }
       kb.system_prompt = r.data.system_prompt;
       saveMsg.append(h("div", { class: "success" }, t("kb_system_saved")));
@@ -460,7 +696,7 @@ export function kbChat(id) {
       const pending = h("div", { class: "kb-msg bot" }, h("span", { class: "kb-status" }, t("kb_typing")));
       log.append(pending);
       log.scrollTop = log.scrollHeight;
-      const r = await api("POST", `/collections/${kb.id}/chat`, { question: q, consent: consent.checked, language: getLang() });
+      const r = await api("POST", `/api/kb/${kb.id}/chat`, { question: q, consent: consent.checked, language: getLang() });
       pending.replaceChildren();
       if (!r.ok) pending.append(alertBox(errorText(r)));
       else pending.append(answerBlock(r.data));
@@ -471,13 +707,16 @@ export function kbChat(id) {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendQuestion(); }
     });
 
-    main.replaceChildren(
+    return h("div", { class: "kb-chat-main" },
       h("div", { class: "page-head" },
         h("span", { class: "eyebrow" }, t("kb_chat_title")),
         h("h1", {}, kb.title),
         h("p", { class: "lead" }, t("kb_chat_lead"))),
+      h("div", { class: "card kb-kb-pick" },
+        h("label", { class: "kb-editor-label", for: "kb_pick" }, t("kb_select_label")),
+        h("div", { class: "row" }, pick, link(`#/kb/${kb.id}`, t("kb_manage_docs"), "btn ghost small"))),
       trackingPill(kb),
-      h("div", { class: "row" }, link("#/dashboard", t("nav_home"), "btn secondary"), embedBtn),
+      h("div", { class: "row" }, link("#/kb", t("nav_kb"), "btn secondary"), embedBtn),
       can("knowledge_base", "edit")
         ? h("div", { class: "card kb-system" },
             h("h2", {}, t("kb_system_title")),

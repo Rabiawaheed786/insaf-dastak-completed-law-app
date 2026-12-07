@@ -115,21 +115,21 @@ def test_summary_download_owner_only_and_wording(client):
     assert BODY["statement"] in r.text and "User ka bayan" in r.text and "guarantee nahi" in r.text
 
 
-def test_coordinator_queue_roles_and_no_private_text(client):
+def test_admin_queue_roles_and_no_private_text(client):
     signup(client, "user@example.com")
     post(client)
-    assert client.get("/api/coord/queue").status_code == 403
+    assert client.get("/api/admin/queue").status_code == 403
     coord = TestClient(app)
     signup(coord, "coord@example.com")
     with Session(engine) as db:
         u = db.exec(select(User).where(User.email == "coord@example.com")).one()
-        u.role = "coordinator"
+        u.role = "admin"
         db.add(u)
         db.commit()
-    q = coord.get("/api/coord/queue")
+    q = coord.get("/api/admin/queue")
     assert q.status_code == 200 and len(q.json()["unassigned"]) == 1
     assert "Mere plot" not in q.text and "statement" not in q.text
-    assert TestClient(app).get("/api/coord/queue").status_code == 401
+    assert TestClient(app).get("/api/admin/queue").status_code == 401
 
 
 def test_user_can_create_own_requests_and_admin_sees_all(client):

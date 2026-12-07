@@ -50,12 +50,15 @@ def seed_modules(db: Session):
 
 
 def _grant_rows(db: Session, module: Module):
-    """Enabled module ko har active role ke matrix mein laane ke liye khali permission rows."""
+    """Enabled module ko har active role ke matrix mein laane ke liye permission rows."""
     for role in db.exec(select(Role).where(Role.status == "active")).all():
         exists = db.exec(select(RolePermission).where(
             RolePermission.role_id == role.id, RolePermission.module == module.key)).first()
         if not exists:
-            db.add(RolePermission(role_id=role.id, module=module.key))
+            # Super admin ka full access matrix ke saath server par bhi sach ho.
+            full = role.role == "super_admin"
+            db.add(RolePermission(role_id=role.id, module=module.key, can_view=full,
+                                  can_create=full, can_edit=full, can_delete=full))
 
 
 def _dump(module: Module) -> dict:
@@ -114,6 +117,8 @@ def toggle_module(module_id: int, admin: User = Depends(require_super_admin),
     module = db.get(Module, module_id)
     if not module:
         raise fail(404, "module_not_found", lang)
+    if module.key == "roles_permissions":
+        raise fail(409, "module_protected", lang)
     module.is_enabled = not module.is_enabled
     if module.is_enabled:
         _grant_rows(db, module)  # matrix mein har role ke liye dikhe

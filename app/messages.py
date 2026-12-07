@@ -39,8 +39,8 @@ MESSAGES = {
     "not_found": {"roman_urdu": "Yeh request nahi mili.", "en": "Request not found."},
     "forbidden": {"roman_urdu": "Aap ko is ki ijazat nahi.", "en": "You do not have permission."},
     "next_not_assigned": {
-        "roman_urdu": "Abhi wakeel assign nahi hua. Aap ki request save hai aur coordinator ki queue mein hai. Neeche verified contacts se aap khud bhi rabta kar sakte hain.",
-        "en": "No lawyer has been assigned yet. Your request is saved and is in the coordinator queue. You can also contact the verified contacts below yourself.",
+        "roman_urdu": "Abhi wakeel assign nahi hua. Aap ki request save hai aur admin team ki queue mein hai. Neeche verified contacts se aap khud bhi rabta kar sakte hain.",
+        "en": "No lawyer has been assigned yet. Your request is saved and is in the admin team queue. You can also contact the verified contacts below yourself.",
     },
     "next_accepted": {
         "roman_urdu": "Wakeel ne request qubool kar li hai.",
@@ -82,13 +82,13 @@ MESSAGES = {
         "en": "You cannot remove your own super admin role. Promote another account to super admin first.",
     },
     "next_alternatives": {
-        "roman_urdu": "Abhi tak wakeel assign nahi hua. Intezar na karein: neeche diye gaye verified contacts se abhi rabta karein. Aap ki request coordinator ki queue mein rehti hai.",
-        "en": "No lawyer has been assigned yet. Please do not just wait: contact the verified contacts below now. Your request stays in the coordinator queue.",
+        "roman_urdu": "Abhi tak wakeel assign nahi hua. Intezar na karein: neeche diye gaye verified contacts se abhi rabta karein. Aap ki request admin team ki queue mein rehti hai.",
+        "en": "No lawyer has been assigned yet. Please do not just wait: contact the verified contacts below now. Your request stays in the admin team queue.",
     },
     "next_closed": {"roman_urdu": "Yeh request band hai.", "en": "This request is closed."},
     "referral_failed_note": {
-        "roman_urdu": "Referral abhi kamyab nahi hui; coordinator dobara koshish kar sakta hai.",
-        "en": "The referral was not successful yet; the coordinator may try again.",
+        "roman_urdu": "Referral abhi kamyab nahi hui; admin team dobara koshish kar sakti hai.",
+        "en": "The referral was not successful yet; the admin team may try again.",
     },
     "ai_disabled": {"roman_urdu": "AI abhi band hai. Aap khud summary likh sakte hain.", "en": "AI is switched off. You can write the summary yourself."},
     "ai_no_key": {"roman_urdu": "AI ki key set nahi hai. Aap khud summary likh sakte hain.", "en": "No AI key is configured. You can write the summary yourself."},
@@ -171,11 +171,19 @@ MESSAGES = {
         "roman_urdu": "Is account par 2FA pehle se on hai.",
         "en": "Two-factor authentication is already enabled for this account.",
     },
+    "recovery_invalid": {
+        "roman_urdu": "Yeh backup recovery code sahi nahi ya pehle istemal ho chuka hai. Doosra code try karein.",
+        "en": "That backup recovery code is invalid or already used. Try another code.",
+    },
     "module_disabled": {
         "roman_urdu": "Yeh module abhi band hai. Super admin Permission List se on kar sakta hai.",
         "en": "This module is currently disabled. A super admin can enable it from the Permission List.",
     },
     "module_not_found": {"roman_urdu": "Yeh module nahi mila.", "en": "This module was not found."},
+    "module_protected": {
+        "roman_urdu": "Permissions ka module band nahi kiya ja sakta; warna panel se permissions manage karna band ho jayega.",
+        "en": "The permissions module cannot be disabled; doing so would lock permission management out of the panel.",
+    },
     "module_exists": {
         "roman_urdu": "Is key ka module pehle se maujood hai.",
         "en": "A module with this key already exists.",
@@ -183,6 +191,49 @@ MESSAGES = {
     "module_key_invalid": {
         "roman_urdu": "Module key chhote harf se shuru ho aur sirf a-z, 0-9, _ rakhe (2 se 64 harf).",
         "en": "A module key must start with a lowercase letter and use only a-z, 0-9 and _ (2 to 64 characters).",
+    },
+    "role_exists": {
+        "roman_urdu": "Is code ka role pehle se maujood hai.",
+        "en": "A role with this key already exists.",
+    },
+    "role_key_invalid": {
+        "roman_urdu": "Role key chhote harf se shuru ho aur sirf a-z, 0-9, _ rakhe (2 se 32 harf).",
+        "en": "A role key must start with a lowercase letter and use only a-z, 0-9 and _ (2 to 32 characters).",
+    },
+    "role_protected": {
+        "roman_urdu": "Super admin ka role sirf super admin badal sakta hai, aur super admin ko mitaya nahi ja sakta.",
+        "en": "Only a super admin can change a super admin role, and a super admin account cannot be deleted.",
+    },
+    "delete_self_forbidden": {
+        "roman_urdu": "Aap apna hi account yahan se nahi mita sakte.",
+        "en": "You cannot delete your own account here.",
+    },
+    "user_has_requests": {
+        "roman_urdu": "Is user ki legal requests maujood hain, is liye account nahi mitaya ja sakta. Pehle requests close karein.",
+        "en": "This user has legal requests, so the account cannot be deleted. Close those requests first.",
+    },
+    "user_has_records": {
+        "roman_urdu": "Is user ke kuch records doosri requests se juda hain, is liye account nahi mitaya ja sakta.",
+        "en": "This user has records linked to other requests, so the account cannot be deleted.",
+    },
+    "role_not_found": {"roman_urdu": "Yeh role nahi mila.", "en": "This role was not found."},
+    "role_status_invalid": {
+        "roman_urdu": "Role ka status active ya inactive ho sakta hai.",
+        "en": "Role status must be active or inactive.",
+    },
+    "role_in_use": {
+        "roman_urdu": "Is role mein users maujood hain, is liye role mitaya nahi ja sakta. Pehle unhein doosra role dein.",
+        "en": "This role still has users, so it cannot be deleted. Reassign them first.",
+    },
+    "kb_document_not_found": {"roman_urdu": "Yeh document nahi mila.", "en": "This document was not found."},
+    "kb_description_invalid": {
+        "roman_urdu": "Knowledge Base ki description 300 harf se zyada nahi ho sakti.",
+        "en": "The knowledge base description cannot exceed 300 characters.",
+    },
+    "revision_not_found": {"roman_urdu": "Yeh revision nahi mili.", "en": "This revision was not found."},
+    "revision_not_reversible": {
+        "roman_urdu": "Is revision ko is waqt wapas nahi kiya ja sakta.",
+        "en": "This revision cannot be reversed right now.",
     },
 }
 

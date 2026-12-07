@@ -47,7 +47,7 @@ class User(SQLModel, table=True):
     email: str = Field(index=True, unique=True)
     password_hash: str
     display_name: str = ""
-    role: str = "user"  # user | lawyer | coordinator | admin | super_admin
+    role: str = "user"  # user | lawyer | admin | super_admin
     role_id: Optional[int] = Field(default=None, foreign_key="roles.id", index=True)
     language: str = "roman_urdu"  # roman_urdu | en
     timezone: str = "Asia/Karachi"
@@ -71,6 +71,17 @@ class AuthSession(SQLModel, table=True):
     user_id: int = Field(foreign_key="users.id", index=True)
     pending_2fa: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
     expires_at: datetime
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class TwoFactorRecoveryCode(SQLModel, table=True):
+    """2FA backup code ka sirf hash. Ek baar istemal hone par used_at set ho jata hai."""
+    __tablename__ = "twofa_recovery_codes"
+    __table_args__ = (UniqueConstraint("user_id", "code_hash", name="uq_twofa_recovery_user_code"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    code_hash: str = Field(index=True)
+    used_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -104,6 +115,19 @@ class AuditLog(SQLModel, table=True):
     action: str
     detail: str = ""  # kabhi case ka matn ya password yahan nahi
     at: datetime = Field(default_factory=utcnow)
+
+
+class Revision(SQLModel, table=True):
+    """Ek target entity (abhi Role/Permission) ki purani vs nayi state; reverse se wapas restore hoti hai."""
+    __tablename__ = "revisions"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    entity_type: str = Field(default="role", index=True)  # role
+    entity_id: int = Field(index=True)
+    action: str  # created | updated | deleted | permissions_updated | reversed
+    before: str = "{}"  # JSON snapshot
+    after: str = "{}"  # JSON snapshot
+    created_by: Optional[int] = Field(default=None, foreign_key="users.id")
+    created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
 class AIProviderSettings(SQLModel, table=True):
@@ -167,7 +191,7 @@ class OfficialContact(SQLModel, table=True):
 
 
 class Referral(SQLModel, table=True):
-    """Coordinator ka darj kiya hua referral. 'delivered' sirf asli acknowledgment reference ke saath."""
+    """Admin ka darj kiya hua referral. 'delivered' sirf asli acknowledgment reference ke saath."""
     __tablename__ = "referrals"
     __table_args__ = (UniqueConstraint("request_id", "idempotency_key", name="uq_referral_idem"),)
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -175,7 +199,7 @@ class Referral(SQLModel, table=True):
     target: str
     status: str  # attempted | delivered | failed
     ack_ref: Optional[str] = None
-    failed_reason: Optional[str] = None  # sirf coordinator ko nazar aati hai
+    failed_reason: Optional[str] = None  # sirf admin ko nazar aati hai
     idempotency_key: str
     created_by: int = Field(foreign_key="users.id")
     created_at: datetime = Field(default_factory=utcnow)
@@ -317,11 +341,24 @@ class KnowledgeBase(SQLModel, table=True):
     __tablename__ = "knowledge_bases"
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
-    title: str
+    title: str  # API/UI mein `name` ke tor par bhi zahir hota hai
+    description: str = Field(default="", sa_column_kwargs={"server_default": ""})
     system_prompt: str = ""
     embed_token: str = Field(index=True, unique=True)  # widget share; sirf owner ko dikhta hai
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Document(SQLModel, table=True):
+    """KB ke andar ki aik uploaded PDF. Har document sirf apni knowledge_base_id ka hissa hai."""
+    __tablename__ = "documents"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    knowledge_base_id: int = Field(foreign_key="knowledge_bases.id", index=True)
+    user_id: int = Field(foreign_key="users.id", index=True)
+    filename: str
+    pages: int = 0
+    sha256: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class KnowledgeChunk(SQLModel, table=True):
@@ -330,6 +367,7 @@ class KnowledgeChunk(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="users.id", index=True)
     kb_id: int = Field(foreign_key="knowledge_bases.id", index=True)
+    document_id: Optional[int] = Field(default=None, foreign_key="documents.id", index=True)
     page: int = 1
     kind: str = "text"
     text: str

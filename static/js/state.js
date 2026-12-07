@@ -12,4 +12,4 @@ export const can = (module, action = "view") => {
 };
 
 export const isAdmin = () => !!state.user && ["admin", "super_admin"].includes(state.user.role);
-export const isStaff = () => !!state.user && ["coordinator", "admin", "super_admin"].includes(state.user.role);
+export const isStaff = () => isAdmin();

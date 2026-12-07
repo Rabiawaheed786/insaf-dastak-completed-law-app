@@ -17,7 +17,7 @@ from .cases import router as cases_router, seed_official_contacts
 from .ai_admin import router as ai_admin_router
 from .ai_api import router as ai_router
 from .chat import router as chat_router
-from .kb import router as kb_router, collections_router
+from .kb import router as kb_router, collections_router, migrate_legacy_documents
 from .config import settings
 from .messages import MESSAGES, pick_lang
 from .db import engine, seed_roles
@@ -25,6 +25,7 @@ from .privacy import router as privacy_router
 from .rag_api import router as rag_router
 from .notify import router as notify_router, run_all
 from .reports import router as reports_router
+from .revisions import router as revisions_router
 from .slots import router as slots_router
 from .lawyers import router as lawyers_router
 from .modules import router as modules_router, seed_modules
@@ -61,6 +62,7 @@ async def lifespan(app: FastAPI):
         seed_role_permissions(db)
         seed_modules(db)
         seed_official_contacts(db)
+        migrate_legacy_documents(db)
     task = asyncio.create_task(_scheduler()) if settings.scheduler_enabled else None
     try:
         yield
@@ -73,6 +75,7 @@ app = FastAPI(title="Insaf Dastak", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(cases_router)
 app.include_router(ops_router)
+app.include_router(revisions_router)
 app.include_router(permissions_router)
 app.include_router(modules_router)
 app.include_router(ai_admin_router)

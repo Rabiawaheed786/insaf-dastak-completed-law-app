@@ -33,7 +33,7 @@ def test_signup_and_login_return_role_id_and_active_permissions(client):
     assert body["role"] == "user" and isinstance(body["role_id"], int)
     assert set(body["permissions"]) == {
         "dashboard", "documents", "rag_chat", "users", "roles_permissions",
-        "knowledge_base", "requests",
+        "knowledge_base", "requests", "login_logs",
     }
     base = body["permissions"]
     assert set(base["knowledge_base"]) == FLAGS and set(base["requests"]) == FLAGS

@@ -1,6 +1,7 @@
 import base64
 import io
 import re
+import secrets
 
 import pyotp
 import qrcode
@@ -13,7 +14,7 @@ from .config import settings
 from .db import get_session, permissions_for, role_id_for, sync_role_id
 from .messages import fail
 from .ratelimit import ip_limit
-from .models import AuditLog, AuthSession, LoginLog, User, utcnow
+from .models import AuditLog, AuthSession, LoginLog, TwoFactorRecoveryCode, User, utcnow
 from .security import (hash_password, minutes_from_now, new_token, session_expiry,
                        token_hash, verify_password)
 
@@ -21,6 +22,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 COOKIE = "insaf_session"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 LANGS = ("roman_urdu", "en")
+RECOVERY_CODE_COUNT = 10
+_RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 0/O aur 1/I jaan bujh kar nahi
 
 
 class SignupIn(BaseModel):
@@ -98,14 +101,33 @@ def _totp(user: User, secret: str) -> pyotp.TOTP:
     return pyotp.TOTP(secret)
 
 
-def _setup_payload(user: User, secret: str) -> dict:
+def _new_recovery_codes(db: Session, user: User) -> list[str]:
+    """Har setup par naye 10 one-time backup codes. DB mein sirf hash; plaintext ek hi baar milta hai."""
+    for old in db.exec(select(TwoFactorRecoveryCode)
+                       .where(TwoFactorRecoveryCode.user_id == user.id)).all():
+        db.delete(old)
+    codes = []
+    for _ in range(RECOVERY_CODE_COUNT):
+        raw = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(8))
+        codes.append(f"{raw[:4]}-{raw[4:]}")
+        db.add(TwoFactorRecoveryCode(user_id=user.id, code_hash=token_hash(raw)))
+    return codes
+
+
+def _normalize_recovery(code: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", (code or "").upper())
+
+
+def _setup_payload(db: Session, user: User, secret: str) -> dict:
     uri = _totp(user, secret).provisioning_uri(name=user.email, issuer_name=settings.totp_issuer)
     img = qrcode.make(uri, image_factory=qrcode.image.svg.SvgPathImage)
     buf = io.BytesIO()
     img.save(buf)
     qr = "data:image/svg+xml;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    codes = _new_recovery_codes(db, user)
+    db.commit()  # codes turant mehfooz hon; plaintext sirf isi jawab mein jata hai
     return {"status": "2fa_setup", "otp_required": True, "secret": secret,
-            "otpauth_url": uri, "qr_svg": qr}
+            "otpauth_url": uri, "qr_svg": qr, "recovery_codes": codes}
 
 
 @router.post("/signup", status_code=201, dependencies=[Depends(ip_limit("signup", "signup_per_hour_ip", 3600))])
@@ -129,7 +151,7 @@ def signup(data: SignupIn, response: Response, db: Session = Depends(get_session
     if settings.mfa_required:  # account bana par 2FA setup ke baghair koi access nahi
         _start_session(db, response, user, pending=True)
         db.commit()
-        return _setup_payload(user, user.totp_secret)
+        return _setup_payload(db, user, user.totp_secret)
     _start_session(db, response, user)
     db.commit()
     return public_user(db, user)
@@ -168,7 +190,7 @@ def login(data: LoginIn, response: Response, request: Request, db: Session = Dep
         db.add(AuditLog(actor_id=user.id, action="2fa_pending"))
         db.commit()
         if not user.is_2fa_enabled:
-            return _setup_payload(user, user.totp_secret)
+            return _setup_payload(db, user, user.totp_secret)
         return {"status": "2fa_required", "otp_required": True}
     db.add(AuditLog(actor_id=user.id, action="login"))
     _start_session(db, response, user)
@@ -192,7 +214,7 @@ def setup_2fa(user: User = Depends(pending_user), db: Session = Depends(get_sess
         db.add(user)
         db.commit()
         db.refresh(user)
-    return _setup_payload(user, user.totp_secret)
+    return _setup_payload(db, user, user.totp_secret)
 
 
 @router.post("/2fa/verify")
@@ -217,6 +239,66 @@ def verify_2fa(data: OtpIn, request: Request, user: User = Depends(pending_user)
     db.commit()
     db.refresh(user)
     return public_user(db, user)
+
+
+@router.post("/2fa/recovery")
+def verify_recovery_code(data: OtpIn, request: Request, user: User = Depends(pending_user),
+                         db: Session = Depends(get_session),
+                         x_lang: str | None = Header(default=None)):
+    """Authenticator kho jaye to saved backup code se login; har code sirf ek baar chalta hai."""
+    lang = x_lang or user.language
+    if not user.is_2fa_enabled:
+        raise fail(409, "2fa_not_started", lang)
+    normalized = _normalize_recovery(data.code)
+    row = None
+    if len(normalized) == 8:
+        row = db.exec(select(TwoFactorRecoveryCode).where(
+            TwoFactorRecoveryCode.user_id == user.id,
+            TwoFactorRecoveryCode.code_hash == token_hash(normalized),
+            TwoFactorRecoveryCode.used_at.is_(None),
+        )).first()
+    if not row:
+        _log_login(db, user, "2fa_failed", request)
+        db.commit()
+        raise fail(401, "recovery_invalid", lang)
+    row.used_at = utcnow()  # dobara istemal nahi ho sakta
+    db.add(row)
+    s = _session_of(db, request)
+    s.pending_2fa = False
+    db.add(s)
+    db.add(AuditLog(actor_id=user.id, action="2fa_recovery_used"))
+    _log_login(db, user, "success", request)
+    db.commit()
+    db.refresh(user)
+    return public_user(db, user)
+
+
+@router.get("/2fa/status")
+def twofa_status(user: User = Depends(current_user), db: Session = Depends(get_session)):
+    remaining = len(db.exec(select(TwoFactorRecoveryCode).where(
+        TwoFactorRecoveryCode.user_id == user.id,
+        TwoFactorRecoveryCode.used_at.is_(None))).all())
+    return {"enabled": user.is_2fa_enabled, "remaining_codes": remaining}
+
+
+class PasswordIn(BaseModel):
+    password: str
+
+
+@router.post("/2fa/reset")
+def reset_2fa(data: PasswordIn, user: User = Depends(current_user),
+              db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
+    """Naya QR/secret aur naye backup codes. Purane codes yun hi expire ho jate hain."""
+    lang = x_lang or user.language
+    if not verify_password(data.password, user.password_hash):
+        raise fail(401, "password_wrong", lang)
+    user.is_2fa_enabled = False
+    user.totp_secret = pyotp.random_base32()
+    db.add(user)
+    db.add(AuditLog(actor_id=user.id, action="2fa_reset"))
+    db.commit()
+    db.refresh(user)
+    return _setup_payload(db, user, user.totp_secret)
 
 
 @router.post("/logout")

@@ -84,7 +84,7 @@ def test_lawyer_loses_chat_when_access_removed_but_user_keeps_history(client):
     d, lc, pid, coord, aid, _ = accepted(client)
     tn = d["tracking_no"]
     say(client, tn, "pehla", "k-hist-00001")
-    coord.post(f"/api/coord/assignments/{aid}/revoke")
+    coord.post(f"/api/admin/assignments/{aid}/revoke")
     assert lc.get(f"/api/cases/{tn}/messages").status_code == 404
     assert say(lc, tn, "ab bhi?", "k-hist-00002").status_code == 404
     assert len(client.get(f"/api/cases/{tn}/messages").json()["messages"]) == 1
@@ -152,7 +152,7 @@ def test_attachment_access_rules(client):
     with Session(engine) as db:
         gone = db.get(Attachment, theirs)
         assert gone.deleted_at is not None and not (Path(settings.upload_dir) / gone.stored_name).exists()
-    coord.post(f"/api/coord/assignments/{aid}/revoke")
+    coord.post(f"/api/admin/assignments/{aid}/revoke")
     assert lc.get(f"/api/cases/{tn}/attachments/{mine}").status_code == 404
     assert put(lc, tn).status_code == 404
     assert client.get(f"/api/cases/{tn}/attachments/{mine}").status_code == 200  # malik ko hamesha

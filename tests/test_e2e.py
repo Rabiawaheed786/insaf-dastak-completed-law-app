@@ -44,11 +44,11 @@ def test_full_journey_survives_restarts_and_backup(client, ai_failing, tmp_path)
     assert sub.status_code == 201
     d = sub.json()
     tn = d["tracking_no"]
-    # 2. Koi wakeel nahi: saaf likha ho, verified contact ho, coordinator ki queue mein ho
+    # 2. Koi wakeel nahi: saaf likha ho, verified contact ho, admin ki queue mein ho
     assert d["lawyer_status"] == "not_assigned" and d["next_action"].startswith("Abhi wakeel assign nahi hua")
     assert d["fallback_contacts"][0]["phone"] == "1099"
     coord, admin = staff(), admin_client()
-    assert coord.get("/api/coord/queue").json()["unassigned"][0]["tracking_no"] == tn
+    assert coord.get("/api/admin/queue").json()["unassigned"][0]["tracking_no"] == tn
     # 3. Wakeel ki arzi: verification se pehle kuch nahi
     lc = TestClient(app)
     signup(lc, "lawyer@example.com")
@@ -56,9 +56,9 @@ def test_full_journey_survives_restarts_and_backup(client, ai_failing, tmp_path)
     assert lc.get("/api/lawyer/offers").status_code == 403
     admin.post(f"/api/admin/lawyers/{pid}/verify", json=VERIFY)
     # 4. User ki ijazat ke bina offer nahi; ijazat ke baad offer
-    assert coord.post(f"/api/coord/requests/{tn}/assign", json={"lawyer_id": pid}).status_code == 409
+    assert coord.post(f"/api/admin/requests/{tn}/assign", json={"lawyer_id": pid}).status_code == 409
     client.put(f"/api/requests/{d['id']}/consent", json={"referral": True})
-    aid = coord.post(f"/api/coord/requests/{tn}/assign", json={"lawyer_id": pid}).json()["assignment_id"]
+    aid = coord.post(f"/api/admin/requests/{tn}/assign", json={"lawyer_id": pid}).json()["assignment_id"]
     restart()  # --- server restart #1
     lc, _ = login("lawyer@example.com")
     client, _ = login("user@example.com")
@@ -105,7 +105,7 @@ def test_full_journey_survives_restarts_and_backup(client, ai_failing, tmp_path)
 
 
 def test_stranger_sees_nothing_anywhere(client):
-    """Doosra user, doosra wakeel, coordinator, admin aur anjaan: har raaste par band darwaza."""
+    """Doosra user, doosra wakeel, admin staff aur anjaan: har raaste par band darwaza."""
     signup(client, "owner@example.com")
     d = post(client).json()
     tn, rid = d["tracking_no"], d["id"]
@@ -117,7 +117,7 @@ def test_stranger_sees_nothing_anywhere(client):
     admin.post("/api/admin/lawyers/1/verify", json=VERIFY)
     stranger = TestClient(app)
     signup(stranger, "stranger@example.com")
-    clients = {"stranger": stranger, "other_lawyer": other_lawyer, "coordinator": staff("c@example.com"), "anonymous": TestClient(app)}
+    clients = {"stranger": stranger, "other_lawyer": other_lawyer, "admin_staff": staff("c@example.com"), "anonymous": TestClient(app)}
     paths = [("GET", f"/api/requests/{rid}"), ("GET", f"/api/requests/{rid}/summary.txt"),
              ("PUT", f"/api/requests/{rid}/consent"), ("POST", f"/api/requests/{rid}/close"),
              ("GET", f"/api/cases/{tn}/messages"), ("GET", f"/api/cases/{tn}/attachments"),

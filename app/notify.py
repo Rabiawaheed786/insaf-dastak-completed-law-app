@@ -30,12 +30,12 @@ def tr(lang: str, ur: str, en: str) -> str:
 
 EVENT_BODY = {
     "lawyer_accepted": ("Wakeel ne aap ki request qubool kar li hai.", "A lawyer has accepted your request."),
-    "lawyer_unassigned": ("Wakeel ab is request par nahi hai. Request coordinator ki queue mein hai.",
-                          "The lawyer is no longer on this request. It is back in the coordinator queue."),
+    "lawyer_unassigned": ("Wakeel ab is request par nahi hai. Request admin team ki queue mein hai.",
+                          "The lawyer is no longer on this request. It is back in the admin team queue."),
     "referral_delivered": ("Aap ki request ka referral centre tak pahunch gaya (centre ne tasdeeq ki).",
                            "Your referral reached the centre (the centre confirmed)."),
-    "referral_failed": ("Referral abhi kamyab nahi hui; coordinator dobara koshish kar sakta hai.",
-                        "The referral was not successful yet; the coordinator may try again."),
+    "referral_failed": ("Referral abhi kamyab nahi hui; admin team dobara koshish kar sakti hai.",
+                        "The referral was not successful yet; the admin team may try again."),
     "slot_cancelled": ("Wakeel ne aap ka booked waqt mansookh kar diya. Naya waqt chunein.",
                        "The lawyer cancelled your booked time. Please choose a new time."),
 }
@@ -62,8 +62,8 @@ def render(n: Notification, lang: str) -> dict:
             act_ur = act_en = ""
         body += tr(lang, act_ur, act_en)
         if p:
-            body += tr(lang, " Agla kaam aap ka hai: referral ki ijazat dein, taake coordinator wakeel dhoondh sake.",
-                       " Your next step: give referral consent so the coordinator can look for a lawyer.")
+            body += tr(lang, " Agla kaam aap ka hai: referral ki ijazat dein, taake admin team wakeel dhoondh sake.",
+                       " Your next step: give referral consent so the admin team can look for a lawyer.")
         elif n.kind == "weekly_summary":
             body += tr(lang, " Abhi koi kaam aap ke zimme nahi.", " Nothing is waiting on you right now.")
         body += " " + tr(lang, *NOTE)

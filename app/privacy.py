@@ -108,7 +108,7 @@ def save_gemini_key(data: GeminiKeyIn, user: User = Depends(current_user), db: S
 def delete_me(data: DeleteIn, response: Response, user: User = Depends(current_user),
               db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
     lang = x_lang or user.language
-    if user.role != "user":  # wakeel/coordinator/admin: admin ke zariye (unke kaam ka hisab hota hai)
+    if user.role != "user":  # wakeel/admin: admin ke zariye (unke kaam ka hisab hota hai)
         raise fail(409, "delete_not_allowed", lang)
     if not verify_password(data.password, user.password_hash):
         raise fail(401, "password_wrong", lang)

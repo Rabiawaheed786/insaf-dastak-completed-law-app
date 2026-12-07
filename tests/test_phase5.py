@@ -32,7 +32,7 @@ def verified_lawyer(admin, email="lawyer@example.com", licence="PB-12345"):
 
 
 def offer(coord, tn, pid, days=3):
-    return coord.post(f"/api/coord/requests/{tn}/assign", json={"lawyer_id": pid, "expires_in_days": days})
+    return coord.post(f"/api/admin/requests/{tn}/assign", json={"lawyer_id": pid, "expires_in_days": days})
 
 
 def setup_offer(client):
@@ -65,8 +65,10 @@ def test_duplicate_licence_and_validation(client):
 
 def test_verification_needs_admin_both_checks_and_note(client):
     lc, pid = lawyer_applied()
-    coord, admin = staff(), admin_client()
-    assert coord.post(f"/api/admin/lawyers/{pid}/verify", json=VERIFY).status_code == 403
+    admin = admin_client()
+    plain = TestClient(app)
+    signup(plain, "plain@example.com")
+    assert plain.post(f"/api/admin/lawyers/{pid}/verify", json=VERIFY).status_code == 403
     assert lc.post(f"/api/admin/lawyers/{pid}/verify", json=VERIFY).status_code == 403
     for bad in ({**VERIFY, "identity_checked": False}, {**VERIFY, "registration_checked": False}, {**VERIFY, "source_note": "short"}):
         assert admin.post(f"/api/admin/lawyers/{pid}/verify", json=bad).status_code == 422
@@ -97,7 +99,7 @@ def test_assign_needs_consent_verified_lawyer_and_open_request(client):
     assert offer(coord, yes["tracking_no"], 999).status_code == 404
     assert client.post(f"/api/requests/{yes['id']}/close").status_code == 200
     assert offer(coord, yes["tracking_no"], pid).status_code == 409  # request band
-    assert client.post(f"/api/coord/requests/{yes['tracking_no']}/assign", json={"lawyer_id": pid}).status_code == 403
+    assert client.post(f"/api/admin/requests/{yes['tracking_no']}/assign", json={"lawyer_id": pid}).status_code == 403
 
 
 def test_offer_shows_no_private_text_and_user_status_unchanged(client):
@@ -107,7 +109,7 @@ def test_offer_shows_no_private_text_and_user_status_unchanged(client):
     assert "Mere plot" not in lc.get("/api/lawyer/offers").text and "summary" not in lc.get("/api/lawyer/offers").text
     assert lc.get(f"/api/lawyer/cases/{d['tracking_no']}").status_code == 404  # accept se pehle nahi
     assert client.get(f"/api/requests/{d['id']}").json()["lawyer_status"] == "not_assigned"
-    assert coord.get("/api/coord/queue").json()["unassigned"][0]["offer_pending"] is True
+    assert coord.get("/api/admin/queue").json()["unassigned"][0]["offer_pending"] is True
 
 
 def test_accept_gives_access_only_to_that_lawyer_and_user_sees_it(client):
@@ -122,7 +124,7 @@ def test_accept_gives_access_only_to_that_lawyer_and_user_sees_it(client):
     assert other.get("/api/lawyer/cases").json()["cases"] == []
     u = client.get(f"/api/requests/{d['id']}").json()
     assert u["lawyer_status"] == "accepted" and u["assigned_lawyer"]["city"] == "Lahore"
-    assert coord.get("/api/coord/queue").json()["unassigned"] == []
+    assert coord.get("/api/admin/queue").json()["unassigned"] == []
     assert "lawyer_accepted" in [e["event"] for e in u["timeline"]]
     with Session(engine) as db:
         logs = db.exec(select(AuditLog).where(AuditLog.action == "lawyer_viewed")).all()
@@ -134,7 +136,7 @@ def test_decline_returns_request_to_queue_and_blocks_access(client):
     assert lc.post(f"/api/lawyer/offers/{aid}/decline").status_code == 200
     assert lc.post(f"/api/lawyer/offers/{aid}/accept").status_code == 409
     assert lc.get(f"/api/lawyer/cases/{d['tracking_no']}").status_code == 404
-    assert coord.get("/api/coord/queue").json()["unassigned"][0]["offer_pending"] is False
+    assert coord.get("/api/admin/queue").json()["unassigned"][0]["offer_pending"] is False
     _, pid2 = verified_lawyer(admin, "second@example.com", "SB-222")
     assert offer(coord, d["tracking_no"], pid2).status_code == 201
 
@@ -151,7 +153,7 @@ def test_expired_offer_cannot_be_accepted(client):
     with Session(engine) as db:
         assert db.get(Assignment, aid).status == "expired"
     assert "lawyer_offer_expired" in [e["event"] for e in client.get(f"/api/requests/{d['id']}").json()["timeline"]]
-    assert coord.get("/api/coord/queue").json()["unassigned"][0]["tracking_no"] == d["tracking_no"]
+    assert coord.get("/api/admin/queue").json()["unassigned"][0]["tracking_no"] == d["tracking_no"]
 
 
 def test_only_one_active_offer_then_revoke_and_reassign(client):
@@ -159,10 +161,10 @@ def test_only_one_active_offer_then_revoke_and_reassign(client):
     lc.post(f"/api/lawyer/offers/{aid}/accept")
     _, pid2 = verified_lawyer(admin, "second@example.com", "SB-222")
     assert offer(coord, d["tracking_no"], pid2).status_code == 409
-    assert coord.post(f"/api/coord/assignments/{aid}/revoke").status_code == 200
+    assert coord.post(f"/api/admin/assignments/{aid}/revoke").status_code == 200
     assert lc.get(f"/api/lawyer/cases/{d['tracking_no']}").status_code == 404  # access foran band
     assert client.get(f"/api/requests/{d['id']}").json()["lawyer_status"] == "not_assigned"
-    assert coord.post(f"/api/coord/assignments/{aid}/revoke").status_code == 409
+    assert coord.post(f"/api/admin/assignments/{aid}/revoke").status_code == 409
     assert offer(coord, d["tracking_no"], pid2).status_code == 201
 
 
@@ -191,7 +193,7 @@ def test_suspend_removes_access_immediately_even_with_old_session(client):
     assert lc.get("/api/lawyer/offers").status_code == 403
     u = client.get(f"/api/requests/{d['id']}").json()
     assert u["lawyer_status"] == "not_assigned"
-    assert coord.get("/api/coord/queue").json()["unassigned"][0]["tracking_no"] == d["tracking_no"]
+    assert coord.get("/api/admin/queue").json()["unassigned"][0]["tracking_no"] == d["tracking_no"]
     assert admin.post(f"/api/admin/lawyers/{pid}/suspend", json={"reason": "x"}).status_code == 422
     assert admin.post(f"/api/admin/lawyers/{pid}/verify", json=VERIFY).status_code == 200  # dobara verify
     assert lc.get("/api/lawyer/offers").status_code == 200
@@ -199,11 +201,11 @@ def test_suspend_removes_access_immediately_even_with_old_session(client):
 
 def test_role_boundaries_and_coord_list_hides_email(client):
     d, lc, pid, coord, aid, admin = setup_offer(client)
-    assert lc.get("/api/coord/queue").status_code == 403
-    assert lc.get("/api/coord/lawyers").status_code == 403
+    assert lc.get("/api/admin/queue").status_code == 403
+    assert lc.get("/api/admin/lawyers/verified").status_code == 403
     assert client.get("/api/lawyer/offers").status_code == 403
     assert client.get("/api/admin/lawyers").status_code == 403
-    r = coord.get("/api/coord/lawyers")
+    r = coord.get("/api/admin/lawyers/verified")
     assert r.status_code == 200 and r.json()["lawyers"][0]["active_cases"] == 1
     assert "@" not in r.text
 

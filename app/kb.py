@@ -18,7 +18,7 @@ from . import ai, rag, kb_vectors
 from .config import settings
 from .db import get_session
 from .messages import MESSAGES, fail, pick_lang
-from .models import AuditLog, KnowledgeBase, KnowledgeChunk, User, utcnow
+from .models import AuditLog, Document, KnowledgeBase, KnowledgeChunk, User, utcnow
 from .ratelimit import hit
 from .rbac import require_permission
 from .redact import redact
@@ -57,10 +57,17 @@ def _chunk_count(db: Session, kb_id: int, user_id: int) -> int:
                    .where(KnowledgeChunk.kb_id == kb_id, KnowledgeChunk.user_id == user_id)).one()
 
 
+def _doc_count(db: Session, kb_id: int, user_id: int) -> int:
+    return db.exec(select(func.count()).select_from(Document)
+                   .where(Document.knowledge_base_id == kb_id, Document.user_id == user_id)).one()
+
+
 def _kb_out(db: Session, kb: KnowledgeBase) -> dict:
-    return {"id": kb.id, "title": kb.title, "collection_id": kb.id, "collection_name": kb.title,
+    return {"id": kb.id, "title": kb.title, "name": kb.title, "description": kb.description,
+            "collection_id": kb.id, "collection_name": kb.title,
             "user_id": kb.user_id, "system_prompt": kb.system_prompt, "embed_token": kb.embed_token,
-            "chunks": _chunk_count(db, kb.id, kb.user_id), "created_at": kb.created_at, "updated_at": kb.updated_at}
+            "documents": _doc_count(db, kb.id, kb.user_id), "chunks": _chunk_count(db, kb.id, kb.user_id),
+            "created_at": kb.created_at, "updated_at": kb.updated_at}
 
 
 # ------------------------------------------------------------------ KB CRUD
@@ -73,6 +80,7 @@ def list_kbs(user: User = Depends(require_permission("knowledge_base", "view")),
 
 class KbIn(BaseModel):
     title: str
+    description: str = ""
     system_prompt: str = ""
 
 
@@ -85,7 +93,10 @@ def create_kb(data: KbIn, user: User = Depends(require_permission("knowledge_bas
         raise fail(422, "kb_title_invalid", lang)
     if len(data.system_prompt) > MAX_PROMPT:
         raise fail(422, "kb_prompt_invalid", lang)
-    kb = KnowledgeBase(user_id=user.id, title=title, system_prompt=data.system_prompt.strip()[:MAX_PROMPT],
+    if len(data.description.strip()) > 300:
+        raise fail(422, "kb_description_invalid", lang)
+    kb = KnowledgeBase(user_id=user.id, title=title, description=data.description.strip()[:300],
+                       system_prompt=data.system_prompt.strip()[:MAX_PROMPT],
                        embed_token=secrets.token_urlsafe(24))
     db.add(kb)
     db.flush()
@@ -130,6 +141,7 @@ def get_kb(kb_id: int, user: User = Depends(require_permission("knowledge_base",
 
 class KbUpdateIn(BaseModel):
     title: str | None = None
+    description: str | None = None
     system_prompt: str | None = None
 
 
@@ -144,6 +156,10 @@ def update_kb(kb_id: int, data: KbUpdateIn, user: User = Depends(require_permiss
         if not 1 <= len(title) <= 80:
             raise fail(422, "kb_title_invalid", lang)
         kb.title = title
+    if data.description is not None:
+        if len(data.description.strip()) > 300:
+            raise fail(422, "kb_description_invalid", lang)
+        kb.description = data.description.strip()
     if data.system_prompt is not None:
         if len(data.system_prompt) > MAX_PROMPT:
             raise fail(422, "kb_prompt_invalid", lang)
@@ -168,12 +184,15 @@ def delete_kb(kb_id: int, user: User = Depends(require_permission("knowledge_bas
     for c in db.exec(select(KnowledgeChunk).where(KnowledgeChunk.kb_id == kb.id,
                                                  KnowledgeChunk.user_id == user.id)).all():
         db.delete(c)
+    for doc in db.exec(select(Document).where(Document.knowledge_base_id == kb.id,
+                                              Document.user_id == user.id)).all():
+        db.delete(doc)
     folder = Path(settings.upload_dir) / str(user.id)
     if folder.exists():
         for f in folder.glob(f"kb{kb.id}-*.pdf"):
             f.unlink(missing_ok=True)
     db.delete(kb)
-    db.add(AuditLog(actor_id=user.id, action="kb_deleted"))
+    db.add(AuditLog(actor_id=user.id, action="kb_deleted", detail=str(kb_id)))
     db.commit()
     return {"deleted": True}
 
@@ -212,8 +231,13 @@ def upload_to_kb(kb_id: int, file: UploadFile = File(...), consent: bool = Form(
         raise fail(503 if code == "rag_unavailable" else 422, code, lang) from None
     name = rag.embedder_name()
     sha = hashlib.sha256(data).hexdigest()
-    chunks = [KnowledgeChunk(user_id=user.id, kb_id=kb_id, page=page, kind=kind, text=text,
-                             embedding=v.astype(np.float32).tobytes(), dim=len(v), embedder=name)
+    filename = Path(file.filename or "document.pdf").name[:120] or "document.pdf"
+    doc = Document(knowledge_base_id=kb_id, user_id=user.id, filename=filename,
+                   pages=len(pages), sha256=sha)
+    db.add(doc)
+    db.flush()
+    chunks = [KnowledgeChunk(user_id=user.id, kb_id=kb_id, document_id=doc.id, page=page, kind=kind,
+                             text=text, embedding=v.astype(np.float32).tobytes(), dim=len(v), embedder=name)
               for (page, kind, text), v in zip(items, vecs)]
     db.add_all(chunks)
     db.flush()
@@ -228,8 +252,53 @@ def upload_to_kb(kb_id: int, file: UploadFile = File(...), consent: bool = Form(
     db.add(kb)
     db.add(AuditLog(actor_id=user.id, action="kb_upload"))
     db.commit()
-    return {"kb_id": kb_id, "title": kb.title, "pages": len(pages), "ocr_status": ocr_status,
-            "chunks": len(items), "embedder": name, "sha256": sha[:16]}
+    return {"kb_id": kb_id, "document_id": doc.id, "title": kb.title, "pages": len(pages),
+            "ocr_status": ocr_status, "chunks": len(items), "embedder": name, "sha256": sha[:16]}
+
+
+@collections_router.get("/{kb_id}/documents")
+@router.get("/kb/{kb_id}/documents")
+def list_documents(kb_id: int, user: User = Depends(require_permission("knowledge_base", "view")),
+                   db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
+    _kb_or_404(db, user, kb_id, _lang(user, x_lang))
+    rows = db.exec(select(Document).where(Document.knowledge_base_id == kb_id,
+                                          Document.user_id == user.id).order_by(Document.id)).all()
+    return {"kb_id": kb_id, "documents": [
+        {"document_id": d.id, "filename": d.filename, "pages": d.pages,
+         "sha256": d.sha256[:16], "created_at": d.created_at.isoformat()} for d in rows]}
+
+
+@collections_router.delete("/{kb_id}/documents/{doc_id}")
+@router.delete("/kb/{kb_id}/documents/{doc_id}")
+def delete_document(kb_id: int, doc_id: int,
+                    user: User = Depends(require_permission("knowledge_base", "delete")),
+                    db: Session = Depends(get_session), x_lang: str | None = Header(default=None)):
+    lang = _lang(user, x_lang)
+    kb = _kb_or_404(db, user, kb_id, lang)
+    doc = db.get(Document, doc_id)
+    if not doc or doc.knowledge_base_id != kb_id or doc.user_id != user.id:
+        raise fail(404, "kb_document_not_found", lang)
+    chunks = db.exec(select(KnowledgeChunk).where(KnowledgeChunk.document_id == doc.id,
+                                                 KnowledgeChunk.kb_id == kb_id,
+                                                 KnowledgeChunk.user_id == user.id)).all()
+    try:
+        for c in chunks:
+            kb_vectors.delete_chunk(kb, c)
+    except kb_vectors.VectorStoreError:
+        raise fail(503, "rag_unavailable", lang) from None
+    for c in chunks:
+        db.delete(c)
+    same = db.exec(select(func.count()).select_from(Document)
+                   .where(Document.knowledge_base_id == kb_id, Document.user_id == user.id,
+                          Document.sha256 == doc.sha256, Document.id != doc.id)).one()
+    if same == 0:
+        (user_docs_dir(user.id) / f"kb{kb_id}-{doc.sha256}.pdf").unlink(missing_ok=True)
+    db.delete(doc)
+    kb.updated_at = utcnow()
+    db.add(kb)
+    db.add(AuditLog(actor_id=user.id, action="kb_document_deleted", detail=f"{kb_id}:{doc_id}"))
+    db.commit()
+    return {"deleted": True}
 
 
 @collections_router.get("/{kb_id}/chunks")
@@ -241,7 +310,8 @@ def list_chunks(kb_id: int, user: User = Depends(require_permission("knowledge_b
                    .order_by(KnowledgeChunk.page, KnowledgeChunk.id)).all()
     return {"collection_id": kb_id, "user_id": user.id,
             "chunks": [{"chunk_id": c.id, "collection_id": c.kb_id, "user_id": c.user_id,
-                        "page": c.page, "kind": c.kind, "text": c.text, "updated_at": c.updated_at} for c in rows]}
+                        "document_id": c.document_id, "page": c.page, "kind": c.kind,
+                        "text": c.text, "updated_at": c.updated_at} for c in rows]}
 
 
 def _chunk_or_404(db: Session, user: User, kb_id: int, chunk_id: int, lang: str) -> KnowledgeChunk:
@@ -305,6 +375,27 @@ def delete_chunk(kb_id: int, chunk_id: int, user: User = Depends(require_permiss
 
 
 # ------------------------------------------------------------------ RAG chat
+def migrate_legacy_documents(db: Session) -> None:
+    """Purane chunks (document_id khali) ko unhi KB ke aik imported Document mein jorta hai."""
+    rows = db.exec(select(KnowledgeChunk).where(KnowledgeChunk.document_id.is_(None))).all()
+    if not rows:
+        return
+    for kb_id in {c.kb_id for c in rows}:
+        kb = db.get(KnowledgeBase, kb_id)
+        if not kb:
+            continue
+        chunks = [c for c in rows if c.kb_id == kb_id]
+        doc = Document(knowledge_base_id=kb_id, user_id=chunks[0].user_id,
+                       filename=f"{(kb.title or 'Knowledge Base')[:100]} (imported).pdf",
+                       pages=max(c.page for c in chunks), sha256=f"legacy-{kb_id}")
+        db.add(doc)
+        db.flush()
+        for c in chunks:
+            c.document_id = doc.id
+            db.add(c)
+    db.commit()
+
+
 def _search(db: Session, kb: KnowledgeBase, question: str, api_key: str | None = None) -> list[tuple[KnowledgeChunk, float]]:
     rows = db.exec(select(KnowledgeChunk).where(KnowledgeChunk.user_id == kb.user_id,
                                                 KnowledgeChunk.kb_id == kb.id,

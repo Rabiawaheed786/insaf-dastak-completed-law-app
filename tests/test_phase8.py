@@ -58,14 +58,14 @@ def test_child_requests_wait_for_qualified_review_before_anything_is_sent(client
     coord, admin = staff(), admin_client()
     _, pid = verified_lawyer(admin)
     assert offer(coord, tn, pid).status_code == 409
-    r = coord.post(f"/api/coord/requests/{tn}/referrals", json={"target": "Centre", "status": "attempted"},
+    r = coord.post(f"/api/admin/requests/{tn}/referrals", json={"target": "Centre", "status": "attempted"},
                    headers={"Idempotency-Key": "child-ref-0001"})
     assert r.status_code == 409
     with Session(engine) as db:  # kuch bheja hi nahi gaya
         assert db.exec(select(Referral)).first() is None and db.exec(select(CaseEvent).where(
             CaseEvent.event_type == "lawyer_offered")).first() is None
-    assert coord.get("/api/coord/queue").json()["unassigned"][0]["child_review"] == "pending"
-    assert coord.post(f"/api/admin/requests/{tn}/child-review", json={"decision": "cleared", "note": "x" * 12}).status_code == 403
+    assert coord.get("/api/admin/queue").json()["unassigned"][0]["child_review"] == "pending"
+    assert client.post(f"/api/admin/requests/{tn}/child-review", json={"decision": "cleared", "note": "x" * 12}).status_code == 403
     assert admin.post(f"/api/admin/requests/{tn}/child-review", json={"decision": "cleared", "note": "short"}).status_code == 422
     assert admin.post(f"/api/admin/requests/{tn}/child-review", json={"decision": "cleared", "note": "Reviewed by child protection officer"}).status_code == 200
     assert offer(coord, tn, pid).status_code == 201  # ab hi

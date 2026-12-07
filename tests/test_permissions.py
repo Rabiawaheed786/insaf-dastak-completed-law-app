@@ -21,7 +21,7 @@ from app.security import token_hash
 
 
 MODULES = ("dashboard", "documents", "rag_chat", "users", "roles_permissions",
-           "knowledge_base", "requests")
+           "knowledge_base", "requests", "login_logs")
 FLAGS = ("can_view", "can_create", "can_edit", "can_delete")
 ALL_TRUE = dict.fromkeys(FLAGS, True)
 ALL_FALSE = dict.fromkeys(FLAGS, False)
@@ -36,6 +36,7 @@ EXPECTED = {
         "roles_permissions": (True, False, False, False),
         "knowledge_base": (True, True, True, True),
         "requests": (True, True, True, True),
+        "login_logs": (True, False, False, False),
     },
     "user": {
         "dashboard": (False, False, False, False),
@@ -45,6 +46,7 @@ EXPECTED = {
         "roles_permissions": (False, False, False, False),
         "knowledge_base": (True, False, False, False),
         "requests": (True, True, False, False),
+        "login_logs": (False, False, False, False),
     },
 }
 CATALOGUE = "/api/admin/role-permissions"
@@ -154,7 +156,7 @@ def test_startup_seeds_exact_permission_matrix(client):
         roles = {row.id: row.role for row in db.exec(select(Role)).all()}
         rows = db.exec(select(RolePermission)).all()
     assert set(roles.values()) == set(EXPECTED)
-    assert len(rows) == 21 and len({row.id for row in rows}) == 21
+    assert len(rows) == 24 and len({row.id for row in rows}) == 24
     assert {(roles[row.role_id], row.module) for row in rows} == {
         (role, module) for role in EXPECTED for module in MODULES
     }
@@ -262,7 +264,7 @@ def test_get_returns_modules_and_nested_permissions_without_writes(client, role)
             assert set(item) == {"id", "role", "status", "permissions"}
             assert item["id"] == _role_id(item["role"])
             assert item["status"] == "active"
-            assert len(item["permissions"]) == 7
+            assert len(item["permissions"]) == 8
             assert {row["module"] for row in item["permissions"]} == set(MODULES)
             for row in item["permissions"]:
                 assert row["role_id"] == item["id"]
@@ -271,7 +273,7 @@ def test_get_returns_modules_and_nested_permissions_without_writes(client, role)
     assert _snapshot() == before
 
 
-@pytest.mark.parametrize("role", ["admin", "user", "coordinator", "lawyer", "unknown"])
+@pytest.mark.parametrize("role", ["admin", "user", "lawyer", "unknown"])
 def test_default_roles_cannot_write_and_only_admin_can_view(client, role):
     _sign_in(client, role)
     if role == "admin":
@@ -566,7 +568,7 @@ def test_partial_repeated_and_startup_seeding_preserve_existing_edits(client):
         seed_role_permissions(db)
     # Fresh sessions establish that seeding really committed the backfilled rows.
     first = _snapshot()
-    assert len(first["permissions"]) == 22
+    assert len(first["permissions"]) == 25
     assert set(first["permissions"]) == set(partial["permissions"]) | missing
     assert first["roles"] == partial["roles"]
     assert first["audits"] == partial["audits"]

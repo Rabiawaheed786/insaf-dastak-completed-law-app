@@ -3,11 +3,12 @@ import { alertBox, apiNode, ask, chip, empty, fill, link, noticeBox, when } from
 import { h, withLoading } from "./dom.js";
 import { bad, buildForm } from "./forms.js";
 import { t } from "./i18n.js";
+import { ICONS, icon } from "./layout.js";
 import { can, isAdmin, state } from "./state.js";
 
-const kv = (k, v) => h("tr", {}, h("th", {}, k), h("td", {}, String(v)));
+const go = (hash) => { location.hash = hash; };
 
-// Admin/coordinator BYOK: key sirf masked dikhti hai; key khali chhodne par purani qaim rehti hai.
+// Admin/super admin management screens: super_admin, admin aur user hierarchy.
 function aiConfigCard() {
   const card = h("div", { class: "card", id: "ad_ai_card" });
   const load = () => fill(card, async () => {
@@ -35,32 +36,11 @@ function aiConfigCard() {
   return card;
 }
 
-export function coordHome() {
-  const root = h("section", {},
-    h("div", { class: "page-head" },
-      h("span", { class: "eyebrow" }, t("nav_coord")),
-      h("h1", {}, t("co_title"))));
-  const daily = h("div", { class: "card" }), weekly = h("div", { class: "card" });
-  fill(daily, async () => [h("h2", {}, t("co_daily")), apiNode(await api("GET", "/api/coord/reports/daily"), (d) => [
-    h("div", { class: "stat-strip" },
-      h("div", { class: "stat" }, h("strong", {}, String(d.unassigned_count)), h("span", {}, t("co_unassigned"))),
-      h("div", { class: "stat" }, h("strong", {}, String(d.overdue_count)), h("span", {}, t("co_overdue")))),
-    d.unassigned.length ? h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["co_tracking", "co_category", "co_city", "co_days", "co_flags"].map((k) => h("th", {}, t(k))))),
-      h("tbody", {}, d.unassigned.map((x) => h("tr", {}, h("td", {}, link(`#/coord-case/${x.tracking_no}`, x.tracking_no)), h("td", {}, x.category), h("td", {}, x.city), h("td", {}, x.days_waiting),
-        h("td", {}, x.overdue ? chip(t("co_overdue"), "warn") : null, x.offer_pending ? chip(t("co_offer_pending")) : null, x.child_review === "pending" ? chip(t("cr_pending"), "warn") : null)))))) : empty("co_empty")])]);
-  fill(weekly, async () => [h("h2", {}, t("co_weekly")), apiNode(await api("GET", "/api/coord/reports/weekly"), (w) => [h("div", { class: "scroll" }, h("table", { class: "kv-table" }, h("tbody", {},
-    kv(t("co_pending"), w.pending_requests), kv(t("co_new_week"), w.new_this_week), kv(t("co_accepted_week"), w.accepted_this_week), kv(t("co_closed_week"), w.closed_this_week),
-    kv(t("co_by_cat"), Object.entries(w.pending_by_category).map(([k, v]) => `${k}: ${v}`).join(", ") || "-"),
-    kv(t("co_workload"), w.lawyer_workload.map((l) => `${l.display_name}: ${l.active_cases}`).join(", ") || "-"))))])]);
-  root.append(h("div", { class: "split-grid" }, daily, weekly), aiConfigCard());
-  return root;
-}
-
-export function coordCase(tn) {
+export function adminCase(tn) {
   const root = h("section"), box = h("div", { class: "stack" });
   root.append(box);
   const load = () => fill(box, async () => {
-    const r = await api("GET", `/api/coord/requests/${tn}`);
+    const r = await api("GET", `/api/admin/requests/${tn}`);
     if (!r.ok) return alertBox(errorText(r));
     const c = r.data, parts = [
       h("div", { class: "page-head" },
@@ -72,15 +52,15 @@ export function coordCase(tn) {
     if (c.referrals.length) parts.push(h("div", { class: "card detail-card" }, h("h2", {}, t("co_referrals")), h("ul", { class: "plain" }, c.referrals.map((x) => h("li", {}, `${x.target}: ${x.status}`, x.ack_ref ? ` (${x.ack_ref})` : "", x.failed_reason ? ` - ${x.failed_reason}` : "", h("div", { class: "hint" }, when(x.at)))))));
     if (c.assignment) {
       const rv = h("button", { class: "btn secondary", type: "button" }, t("co_revoke"));
-      rv.addEventListener("click", () => ask("co_revoke_confirm") && withLoading(rv, t("loading"), async () => { await api("POST", `/api/coord/assignments/${c.assignment.id}/revoke`); load(); }));
+      rv.addEventListener("click", () => ask("co_revoke_confirm") && withLoading(rv, t("loading"), async () => { await api("POST", `/api/admin/assignments/${c.assignment.id}/revoke`); load(); }));
       parts.push(h("div", { class: "card detail-card" }, h("h2", {}, t("co_assignment")), h("p", {}, `${c.assignment.status} | ${t("lv_expires")}: ${when(c.assignment.expires_at)}`), rv));
     } else if (c.status !== "closed") {
-      const lw = await api("GET", "/api/coord/lawyers");
+      const lw = await api("GET", "/api/admin/lawyers/verified");
       const opts = lw.ok ? lw.data.lawyers.map((l) => [String(l.lawyer_id), `${l.display_name} (${l.city}) - ${l.active_cases}`]) : [];
       const f = opts.length ? buildForm([
         { id: "lawyer_id", label: t("co_lawyer"), type: "select", options: opts },
         { id: "days", label: t("co_days_valid"), type: "number", value: 3, attrs: { min: 1, max: 14 } },
-      ], "co_assign_btn", (v) => api("POST", `/api/coord/requests/${tn}/assign`, { lawyer_id: Number(v.lawyer_id), expires_in_days: v.days || 3 }), { onDone: load }) : null;
+      ], "co_assign_btn", (v) => api("POST", `/api/admin/requests/${tn}/assign`, { lawyer_id: Number(v.lawyer_id), expires_in_days: v.days || 3 }), { onDone: load }) : null;
       parts.push(h("div", { class: "card detail-card" }, h("h2", {}, t("co_assign")), f ? f.el : empty("co_no_lawyers")));
     }
     if (c.status !== "closed") {
@@ -90,10 +70,10 @@ export function coordCase(tn) {
         { id: "status", label: t("co_ref_status"), type: "select", options: [["attempted", "attempted"], ["delivered", "delivered"], ["failed", "failed"]] },
         { id: "ack_ref", label: t("co_ack"), hint: t("co_ack_hint") },
         { id: "failed_reason", label: t("co_reason") },
-      ], "co_ref_btn", (v) => (v.target ? api("POST", `/api/coord/requests/${tn}/referrals`, { target: v.target, status: v.status, ack_ref: v.ack_ref || null, failed_reason: v.failed_reason || null }, { "Idempotency-Key": `${key}-${v.status}-${v.target}`.slice(0, 100) }) : bad()), { onDone: load });
+      ], "co_ref_btn", (v) => (v.target ? api("POST", `/api/admin/requests/${tn}/referrals`, { target: v.target, status: v.status, ack_ref: v.ack_ref || null, failed_reason: v.failed_reason || null }, { "Idempotency-Key": `${key}-${v.status}-${v.target}`.slice(0, 100) }) : bad()), { onDone: load });
       parts.push(h("div", { class: "card detail-card" }, h("h2", {}, t("co_record_ref")), c.referral_consent ? null : noticeBox(t("co_no_consent")), rf.el));
     }
-    parts.push(link("#/coord", t("room_back"), "btn secondary"));
+    parts.push(link("#/admin", t("room_back"), "btn secondary"));
     return parts;
   });
   load();
@@ -109,7 +89,14 @@ function statCard(label, value, tone) {
 function roleLabel(role) {
   if (role === "super_admin") return t("role_super_admin");
   if (role === "user") return t("role_user");
-  return t(`role_${role}`);
+  const key = `role_${role}`, value = t(key);
+  return value === key ? role.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : value;
+}
+
+function roleTone(role) {
+  if (role === "super_admin") return "ok";
+  if (role === "admin") return "info";
+  return "neutral";
 }
 
 function userRow(u, reload, canPromote) {
@@ -142,24 +129,131 @@ function usersCard(users, reload, canPromote) {
         h("tbody", {}, users.map((u) => userRow(u, reload, canPromote))))));
 }
 
-export function usersManagement() {
+function roleUsersCard(users, roles, editable, reload) {
+  const options = roles.filter((r) => r.status === "active").map((r) => [r.role, roleLabel(r.role)]);
+  const rows = users.map((u) => {
+    const isSuper = u.role === "super_admin";
+    const self = state.user && state.user.id === u.id;
+    const note = h("p", { class: "hint sa-row-note" });
+    const select = h("select", { class: "sa-role-select", "aria-label": t("sa_assign_role") },
+      options.map(([value, label]) => h("option", { value }, label)));
+    select.value = u.role;
+    const save = h("button", { class: "btn small", type: "button", disabled: true }, t("perm_save"));
+    const del = h("button", { class: "btn small secondary", type: "button" }, t("sa_delete"));
+    const locked = !editable || self || (isSuper && (!state.user || state.user.role !== "super_admin"));
+    select.disabled = locked;
+    del.disabled = locked;
+    select.addEventListener("change", () => {
+      save.disabled = select.value === u.role;
+      note.textContent = "";
+    });
+    save.addEventListener("click", () => withLoading(save, t("loading"), async () => {
+      const r = await api("PATCH", `/api/admin/users/${u.id}/role`, { role: select.value });
+      if (!r.ok) { note.textContent = errorText(r); return; }
+      reload();
+    }));
+    del.addEventListener("click", async () => {
+      if (!ask("sa_delete_confirm")) return;
+      const r = await withLoading(del, t("loading"), () => api("DELETE", `/api/admin/users/${u.id}`));
+      if (!r) return;
+      if (!r.ok) { note.textContent = errorText(r); return; }
+      reload();
+    });
+    return h("tr", {},
+      h("td", {},
+        h("div", { class: "sa-user-cell" },
+          h("strong", {}, u.display_name || u.email),
+          h("span", { class: "hint" }, `ID #${u.id}`)),
+        self ? h("span", { class: "sa-you" }, t("sa_you")) : null),
+      h("td", {}, chip(roleLabel(u.role), roleTone(u.role))),
+      h("td", {}, select),
+      h("td", {}, h("div", { class: "sa-row-action" }, save, del), note));
+  });
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" }, h("h2", {}, t("sa_system_users")), chip(String(users.length), "neutral")),
+    h("div", { class: "sa-table-wrap" },
+      h("table", { class: "sa-table" },
+        h("thead", {}, h("tr", {}, [t("sa_user"), t("sa_role"), t("sa_assign_role"), t("sa_actions")]
+          .map((x) => h("th", {}, x)))),
+        h("tbody", {}, rows))));
+}
+
+// User Detail: sirf apna profile aur apni 2FA. Har login user (zero-permission role bhi) yeh dekh sakta hai.
+export function userDetail() {
+  const u = state.user;
   const root = h("section", {},
     h("div", { class: "page-head" },
-      h("span", { class: "eyebrow" }, t("nav_users")),
-      h("h1", {}, t("nav_users")),
-      h("p", { class: "meta" }, t("sa_lead"))));
-  const stats = h("div", { class: "sa-stats" });
+      h("span", { class: "eyebrow" }, t("nav_user_detail")),
+      h("h1", {}, t("nav_user_detail")),
+      h("p", { class: "meta" }, t("ud_lead"))));
+  const profile = buildForm([
+    { id: "display_name", label: t("prof_display"), value: u.display_name || "",
+      attrs: { maxlength: 80, autocomplete: "name" } },
+    { id: "email", label: t("prof_email"), type: "email", value: u.email,
+      attrs: { autocomplete: "email" } },
+  ], "prof_update", (v) => api("PUT", "/api/auth/me", {
+    display_name: v.display_name, email: v.email,
+  }), { onDone: (r) => { state.user = r.data; } });
+  const profileCard = h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("h2", {}, t("prof_title")), chip(roleLabel(u.role), roleTone(u.role))),
+    profile.el);
+
+  const twofa = h("div", { class: "card" });
+  const loadTwofa = () => fill(twofa, async () => {
+    const r = await api("GET", "/api/auth/2fa/status");
+    if (!r.ok) return [h("h2", {}, t("ud_2fa")), alertBox(errorText(r))];
+    if (!r.data.enabled) {
+      const setupBtn = h("button", { class: "btn", type: "button" }, t("ud_2fa_setup"));
+      const note = h("div");
+      setupBtn.addEventListener("click", () => withLoading(setupBtn, t("loading"), async () => {
+        const res = await api("POST", "/api/auth/2fa/setup");
+        if (!res.ok) { note.replaceChildren(alertBox(errorText(res))); return; }
+        state.pending = res.data;
+        go("#/2fa");
+      }));
+      return [h("div", { class: "card-head" },
+        h("h2", {}, t("ud_2fa")), chip(t("ud_2fa_off"), "warn")),
+        h("p", { class: "hint" }, t("ud_2fa_setup_hint")),
+        h("div", { class: "row" }, setupBtn), note];
+    }
+    const reset = buildForm([
+      { id: "password", label: t("ud_2fa_password"), type: "password",
+        hint: t("ud_2fa_reset_hint"), attrs: { autocomplete: "current-password" } },
+    ], "ud_2fa_reset", (v) => (v.password && ask("ud_2fa_reset_confirm")
+      ? api("POST", "/api/auth/2fa/reset", { password: v.password }) : bad()),
+    { reset: true, onDone: (res) => { state.pending = res.data; go("#/2fa"); } });
+    return [h("div", { class: "card-head" },
+      h("h2", {}, t("ud_2fa")), chip(t("ud_2fa_on"), "ok")),
+      h("p", { class: "hint" }, `${t("ud_2fa_remaining")}: ${r.data.remaining_codes}`),
+      reset.el];
+  });
+  loadTwofa();
+  root.append(profileCard, twofa);
+  return root;
+}
+
+// User Directory: privileged users list; yahan kisi bhi user (naye signup samet) ka role badla jata hai.
+export function userDirectory() {
+  const editable = can("users", "edit");
+  const root = h("section", {},
+    h("div", { class: "page-head" },
+      h("span", { class: "eyebrow" }, t("nav_user_directory")),
+      h("h1", {}, t("nav_user_directory")),
+      h("p", { class: "meta" }, t("sa_roles_lead"))));
+  const stats = h("div", { class: "sa-stats two" });
   const host = h("div");
   root.append(stats, host);
-  const canPromote = state.user && state.user.role === "super_admin";
   const load = () => fill(host, async () => {
-    const r = await api("GET", "/api/admin/users");
-    if (!r.ok) { stats.replaceChildren(); return [alertBox(errorText(r))]; }
+    const [users, roles] = await Promise.all([
+      api("GET", "/api/admin/users"), api("GET", "/api/admin/roles"),
+    ]);
+    if (!users.ok) { stats.replaceChildren(); return [alertBox(errorText(users))]; }
+    if (!roles.ok) { stats.replaceChildren(); return [alertBox(errorText(roles))]; }
     stats.replaceChildren(
-      statCard(t("sa_stat_users"), r.data.stats.users, "tone-1"),
-      statCard(t("sa_stat_kbs"), r.data.stats.knowledge_bases, "tone-2"),
-      statCard(t("sa_stat_queries"), r.data.stats.queries, "tone-3"));
-    return usersCard(r.data.users, load, canPromote);
+      statCard(t("sa_total_users"), users.data.stats.users, "tone-1"),
+      statCard(t("sa_available_roles"), roles.data.stats.roles, "tone-2"));
+    return roleUsersCard(users.data.users, roles.data.roles, editable, load);
   });
   load();
   return root;
@@ -173,6 +267,148 @@ const MODULE_LABELS = {
   permission_matrix: "mod_permission_matrix", chatbot: "mod_chatbot",
   database: "mod_database", audit_logs: "mod_audit_logs", login_logs: "mod_login_logs",
 };
+
+const FLAG_LABELS = {
+  can_view: "perm_view", can_create: "perm_insert", can_edit: "perm_edit", can_delete: "perm_delete",
+};
+
+function roleRank(role) {
+  if (role === "user") return 0;
+  if (role === "admin") return 1;
+  if (role === "manager") return 2;
+  if (role === "super_admin") return 99;
+  return 50;
+}
+
+const BUILTIN_ROLES = ["user", "admin", "super_admin"];
+
+function svgIcon(paths, size = 16) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+const PENCIL_ICON = ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"];
+const TRASH_ICON = ["M3 6h18", "M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2",
+                    "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6", "M10 11v6", "M14 11v6"];
+
+export function roleManagement() {
+  const isSuper = state.user && state.user.role === "super_admin";
+  const addBtn = isSuper ? h("button", { class: "btn small", type: "button", "aria-expanded": "false" }, t("rm_add")) : null;
+  const root = h("section", {},
+    h("div", { class: "page-head page-head-row" },
+      h("div", {},
+        h("span", { class: "eyebrow" }, t("nav_role_management")),
+        h("h1", {}, t("rm_title")),
+        h("p", { class: "meta" }, t("rm_lead"))),
+      addBtn ? h("div", { class: "row" }, addBtn) : null));
+  const createHost = h("div");
+  const editor = h("div");
+  const host = h("div");
+  createHost.hidden = true;
+  editor.hidden = true;
+  root.append(createHost, editor, host);
+
+  const closeEditor = () => { editor.hidden = true; editor.replaceChildren(); };
+  const openEditor = (r) => {
+    const builtin = BUILTIN_ROLES.includes(r.role);
+    const f = buildForm([
+      { id: "role", label: t("rm_role"), value: r.role, hint: builtin ? t("rm_builtin_locked") : t("sa_role_hint"),
+        attrs: builtin ? { disabled: true } : { maxlength: 32 } },
+      { id: "status", label: t("rm_status"), type: "select", value: r.status,
+        options: [["active", t("rm_active")], ["inactive", t("rm_inactive")]] },
+    ], "rm_update", (v) => api("PATCH", `/api/admin/roles/${r.id}`, {
+      role: builtin ? undefined : v.role, status: v.status,
+    }), { onDone: () => { closeEditor(); load(); } });
+    editor.hidden = false;
+    editor.replaceChildren(h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h2", {}, t("rm_edit")), chip(roleLabel(r.role), roleTone(r.role))),
+      f.el));
+    editor.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const load = () => fill(host, async () => {
+    const r = await api("GET", "/api/admin/roles");
+    if (!r.ok) return alertBox(errorText(r));
+    return rolesCard(r.data.roles, isSuper, load, openEditor);
+  });
+
+  if (addBtn) {
+    addBtn.addEventListener("click", () => {
+      const show = createHost.hidden;
+      createHost.hidden = !show;
+      addBtn.setAttribute("aria-expanded", String(show));
+      if (!show) { createHost.replaceChildren(); return; }
+      const f = buildForm([{ id: "role", label: t("sa_role_key"), hint: t("sa_role_hint") }],
+        "rm_create", (v) => api("POST", "/api/admin/roles", { role: v.role }),
+        { reset: true, onDone: () => { addBtn.setAttribute("aria-expanded", "false"); createHost.hidden = true; createHost.replaceChildren(); load(); } });
+      createHost.replaceChildren(h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", {}, t("rm_add"))),
+        h("p", { class: "hint" }, t("sa_role_hint")), f.el));
+      f.inputs.role.focus();
+    });
+  }
+  load();
+  return root;
+}
+
+function rolesCard(roles, editable, reload, onEdit) {
+  const head = h("div", { class: "card-head" }, h("h2", {}, t("rm_title")), chip(String(roles.length), "neutral"));
+  if (!roles.length) return h("div", { class: "card" }, head, empty("rm_empty"));
+  const rows = roles.map((r) => {
+    const builtin = BUILTIN_ROLES.includes(r.role);
+    const note = h("p", { class: "hint sa-row-note" });
+    const editBtn = editable ? h("button", {
+      class: "btn ghost small icon-btn", type: "button", title: t("rm_edit"), "aria-label": `${t("rm_edit")} ${r.role}`,
+    }, svgIcon(PENCIL_ICON)) : null;
+    if (editBtn) editBtn.addEventListener("click", () => onEdit(r));
+    const delBtn = editable ? h("button", {
+      class: "btn ghost small danger-text icon-btn", type: "button", title: t("rm_delete"),
+      "aria-label": `${t("rm_delete")} ${r.role}`, disabled: builtin,
+    }, svgIcon(TRASH_ICON)) : null;
+    if (delBtn) delBtn.addEventListener("click", async () => {
+      if (delBtn.disabled || !ask("rm_delete_confirm")) return;
+      delBtn.disabled = true;
+      delBtn.setAttribute("aria-busy", "true");
+      let res;
+      try { res = await api("DELETE", `/api/admin/roles/${r.id}`); }
+      finally { delBtn.disabled = builtin; delBtn.removeAttribute("aria-busy"); }
+      if (!res || !res.ok) { note.textContent = res ? errorText(res) : ""; return; }
+      reload();
+    });
+    return h("tr", {},
+      h("td", {},
+        h("div", { class: "sa-user-cell" },
+          h("strong", {}, roleLabel(r.role)),
+          h("code", { class: "sa-code" }, r.role)),
+        builtin ? h("span", { class: "hint" }, t("rm_builtin")) : null),
+      h("td", {}, chip(r.status === "active" ? t("rm_active") : t("rm_inactive"), r.status === "active" ? "ok" : "neutral")),
+      h("td", {}, r.users),
+      h("td", {}, when(r.created_at)),
+      h("td", {}, when(r.updated_at)),
+      h("td", {}, h("div", { class: "sa-row-action" }, editBtn, delBtn), note));
+  });
+  return h("div", { class: "card" }, head,
+    h("div", { class: "sa-table-wrap" },
+      h("table", { class: "sa-table" },
+        h("thead", {}, h("tr", {}, [t("rm_role"), t("rm_status"), t("rm_users"), t("rm_created"),
+                                    t("rm_updated"), t("sa_actions")].map((x) => h("th", {}, x)))),
+        h("tbody", {}, rows))));
+}
 
 export function permissionMatrix() {
   const root = h("section", {},
@@ -188,67 +424,96 @@ export function permissionMatrix() {
   const editable = can("roles_permissions", "edit") && state.user && state.user.role === "super_admin";
   const load = () => fill(host, async () => {
     const r = await api("GET", "/api/admin/role-permissions");
-    if (!r.ok) return [alertBox(errorText(r))];
-    if (!editable) return [noticeBox(t("perm_no_edit")), matrixTable(r.data, false, load)];
-    return [matrixTable(r.data, true, load)];
+    if (!r.ok) return alertBox(errorText(r));
+    return matrixView(r.data, editable, load);
   });
   load();
   return root;
 }
 
-function matrixTable(data, canEdit, reload) {
+function matrixView(data, canEdit, reload) {
+  const roles = data.roles.slice().sort((a, b) => roleRank(a.role) - roleRank(b.role));
+  let current = roles.find((r) => r.role === "user") || roles[0];
+  const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": t("perm_title") });
+  const body = h("div");
+  const paint = () => {
+    tabs.replaceChildren(...roles.map((role) => {
+      const b = h("button", { type: "button", role: "tab", "aria-pressed": String(role.id === current.id) },
+        roleLabel(role.role));
+      b.addEventListener("click", () => { current = role; paint(); });
+      return b;
+    }));
+    body.replaceChildren(matrixTable(current, data.modules, canEdit, reload));
+  };
+  paint();
+  return h("div", { class: "stack" }, canEdit ? null : noticeBox(t("perm_no_edit")), tabs, body);
+}
+
+function matrixTable(role, modules, canEdit, reload) {
   const flags = ["can_view", "can_create", "can_edit", "can_delete"];
-  const sections = data.roles.map((role) => {
-    const locked = role.role === "super_admin";
-    const rows = data.modules.map((module) => {
-      const values = (role.permissions.find((row) => row.module === module)) || {};
-      const boxes = flags.map((flag) => {
-        const box = h("input", {
-          type: "checkbox", checked: !!values[flag],
-          disabled: !canEdit || locked, "aria-label": `${t(MODULE_LABELS[module] || module)} ${t("perm_" + flag.slice(4))}`,
-        });
-        return h("label", { class: "check perm-check" }, box, h("span", { class: "inline" }, t("perm_" + flag.slice(4))));
-      });
-      const msg = h("div", { role: "status", "aria-live": "polite" });
-      const save = canEdit && !locked ? h("button", { class: "btn small", type: "button" }, t("perm_save")) : null;
-      if (save) save.addEventListener("click", () => withLoading(save, t("loading"), async () => {
-        const body = Object.fromEntries(flags.map((flag, i) => [flag, boxes[i].querySelector("input")?.checked ?? boxes[i].checked]));
-        const r = await api("PUT", `/api/admin/roles/${role.id}/permissions/${module}`, body);
-        if (!r.ok) { msg.replaceChildren(alertBox(errorText(r))); return; }
-        msg.replaceChildren(h("div", { class: "success" }, t("perm_saved")));
-        reload();
-      }));
-      return h("tr", {},
-        h("td", {}, t(MODULE_LABELS[module] || module)),
-        ...boxes.map((box) => h("td", {}, box)),
-        h("td", {}, save, msg));
-    });
-    return h("div", { class: "card" },
-      h("div", { class: "card-head" },
-        h("h2", {}, roleLabel(role.role)),
-        locked ? chip(t("perm_super_locked"), "ok") : null),
-      h("div", { class: "sa-table-wrap" },
-        h("table", { class: "sa-table" },
-          h("thead", {}, h("tr", {}, [t("perm_module"), t("perm_view"), t("perm_create"), t("perm_edit"), t("perm_delete"), ""]
-            .map((x) => h("th", {}, x)))),
-          h("tbody", {}, rows))));
+  const locked = role.role === "super_admin";
+  const rows = modules.map((module) => {
+    const values = role.permissions.find((row) => row.module === module) || {};
+    const label = t(MODULE_LABELS[module] || module);
+    const msg = h("div", { role: "status", "aria-live": "polite", class: "perm-msg" });
+    const boxes = flags.map((flag) => h("input", {
+      type: "checkbox", class: "perm-box", checked: locked || !!values[flag],
+      disabled: !canEdit || locked, "aria-label": `${label} ${t(FLAG_LABELS[flag])}`,
+    }));
+    const save = canEdit && !locked ? h("button", { class: "btn small", type: "button" }, t("perm_save")) : null;
+    if (save) save.addEventListener("click", () => withLoading(save, t("loading"), async () => {
+      const body = Object.fromEntries(flags.map((flag, i) => [flag, boxes[i].checked]));
+      const r = await api("PUT", `/api/admin/roles/${role.id}/permissions/${module}`, body);
+      if (!r.ok) { msg.replaceChildren(alertBox(errorText(r))); return; }
+      msg.replaceChildren(h("div", { class: "success" }, t("perm_saved")));
+      reload();
+    }));
+    return h("tr", {},
+      h("td", {}, label),
+      ...boxes.map((box) => h("td", { class: "perm-cell" }, box)),
+      h("td", {}, save, msg));
   });
-  return h("div", { class: "stack" }, sections);
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("h2", {}, roleLabel(role.role)),
+      locked ? chip(t("perm_super_locked"), "ok") : chip(t("perm_role_editable"), "neutral")),
+    h("div", { class: "sa-table-wrap" },
+      h("table", { class: "sa-table perm-table" },
+        h("thead", {}, h("tr", {}, [t("perm_module"), t("perm_view"), t("perm_insert"), t("perm_edit"),
+                                    t("perm_delete"), t("sa_actions")].map((x) => h("th", {}, x)))),
+        h("tbody", {}, rows))));
 }
 
 export function permissionList() {
+  const isSuper = state.user && state.user.role === "super_admin";
+  const addBtn = isSuper ? h("button", {
+    class: "btn small secondary", type: "button", "aria-expanded": "false",
+  }, t("pl_add")) : null;
   const root = h("section", {},
     h("div", { class: "page-head" },
       h("span", { class: "eyebrow" }, t("nav_perm_list")),
       h("h1", {}, t("pl_title")),
-      h("p", { class: "meta" }, t("pl_lead"))));
+      h("p", { class: "meta" }, t("pl_lead")),
+      addBtn ? h("div", { class: "row" }, addBtn) : null));
   const host = h("div");
-  root.append(host);
-  const editable = state.user && state.user.role === "super_admin";
+  const formHost = h("div");
+  formHost.hidden = true;
+  root.append(host, formHost);
   const load = () => fill(host, async () => {
     const r = await api("GET", "/api/admin/modules");
-    if (!r.ok) return [alertBox(errorText(r))];
-    return [modulesCard(r.data.modules, editable, load), editable ? addModuleCard(load) : null];
+    if (!r.ok) return alertBox(errorText(r));
+    return modulesCard(r.data.modules, isSuper, load);
+  });
+  if (addBtn) addBtn.addEventListener("click", () => {
+    const show = formHost.hidden;
+    formHost.hidden = !show;
+    addBtn.setAttribute("aria-expanded", String(show));
+    formHost.replaceChildren(...(show ? [addModuleCard(() => {
+      formHost.hidden = true;
+      formHost.replaceChildren();
+      addBtn.setAttribute("aria-expanded", "false");
+      load();
+    })] : []));
   });
   load();
   return root;
@@ -256,73 +521,165 @@ export function permissionList() {
 
 function modulesCard(modules, editable, reload) {
   const rows = modules.map((m) => {
-    const msg = h("div", { role: "status", "aria-live": "polite" });
-    const btn = h("button", {
-      class: "btn small" + (m.is_enabled ? " secondary" : ""), type: "button",
-      "aria-pressed": m.is_enabled ? "true" : "false",
-    }, m.is_enabled ? t("pl_disable") : t("pl_enable"));
-    btn.disabled = !editable;
-    btn.addEventListener("click", () => withLoading(btn, t("loading"), async () => {
+    const msg = h("div", { role: "status", "aria-live": "polite", class: "perm-msg" });
+    const required = m.key === "roles_permissions";
+    const box = h("input", {
+      type: "checkbox", class: "perm-box", checked: !!m.is_enabled,
+      disabled: !editable || required, title: required ? t("pl_required") : null,
+      "aria-label": `${m.label || m.key}: ${m.is_enabled ? t("pl_enabled") : t("pl_disabled")}`,
+    });
+    box.addEventListener("change", async () => {
+      box.disabled = true;
       const r = await api("PATCH", `/api/admin/modules/${m.id}/toggle`);
-      if (!r.ok) { msg.replaceChildren(alertBox(errorText(r))); return; }
+      if (!r.ok) {
+        box.checked = !box.checked;
+        box.disabled = !editable || required;
+        msg.replaceChildren(alertBox(errorText(r)));
+        return;
+      }
+      window.dispatchEvent(new Event("modules-changed"));
       reload();
-    }));
+    });
     return h("tr", {},
+      h("td", {}, m.label || m.key),
       h("td", {}, h("code", { class: "sa-code" }, m.key)),
-      h("td", {}, m.label),
       h("td", {}, chip(m.is_enabled ? t("pl_enabled") : t("pl_disabled"), m.is_enabled ? "ok" : "neutral")),
-      h("td", {}, btn, msg));
+      h("td", { class: "perm-cell" }, box),
+      h("td", {}, msg));
   });
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, t("pl_title")),
       editable ? null : chip(t("perm_no_edit"))),
     h("div", { class: "sa-table-wrap" },
       h("table", { class: "sa-table" },
-        h("thead", {}, h("tr", {}, [t("pl_key"), t("pl_label"), t("sa_status"), ""].map((x) => h("th", {}, x)))),
+        h("thead", {}, h("tr", {}, [t("pl_resource"), t("pl_key"), t("sa_status"), t("pl_enabled"), ""]
+          .map((x) => h("th", {}, x)))),
         h("tbody", {}, rows))));
 }
 
-function addModuleCard(reload) {
+function addModuleCard(onCreated) {
   const f = buildForm([
     { id: "key", label: t("pl_key"), hint: t("pl_key_hint") },
     { id: "label", label: t("pl_label") },
   ], "pl_add", (v) => api("POST", "/api/admin/modules", { key: v.key, label: v.label }),
-  { reset: true, onDone: reload });
+  { reset: true, onDone: onCreated });
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, t("pl_add"))),
     h("p", { class: "hint" }, t("pl_add_hint")), f.el);
 }
 
-export function loginLogsPage() {
+const LOG_SECTIONS = [
+  ["login", "logs_tab_login"],
+  ["user_detail", "logs_tab_user"],
+  ["knowledge_base", "logs_tab_kb"],
+  ["role_management", "logs_tab_role"],
+];
+
+export function logManagement() {
   const root = h("section", {},
     h("div", { class: "page-head" },
-      h("span", { class: "eyebrow" }, t("nav_login_logs")),
-      h("h1", {}, t("ll_title")),
-      h("p", { class: "meta" }, t("ll_lead"))));
-  const host = h("div");
-  root.append(host);
-  fill(host, async () => {
-    const r = await api("GET", "/api/admin/login-logs");
-    return r.ok ? [loginLogsCard(r.data.logs)] : [alertBox(errorText(r))];
-  });
+      h("span", { class: "eyebrow" }, t("nav_logs")),
+      h("h1", {}, t("logs_title")),
+      h("p", { class: "meta" }, t("logs_lead"))));
+  const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": t("logs_title") });
+  const body = h("div");
+  let current = "login";
+  const paint = () => {
+    tabs.replaceChildren(...LOG_SECTIONS.map(([key, label]) => {
+      const b = h("button", { type: "button", role: "tab", "aria-pressed": String(key === current) }, t(label));
+      b.addEventListener("click", () => { current = key; paint(); });
+      return b;
+    }));
+    body.replaceChildren(current === "login" ? loginLogsSection() : activitySection(current));
+  };
+  paint();
+  root.append(tabs, body);
   return root;
+}
+
+function loginLogsSection() {
+  const root = h("div", {});
+  const stats = h("div", { class: "sa-stats two" });
+  const search = h("input", {
+    type: "search", class: "ll-search", placeholder: t("ll_search_ph"),
+    "aria-label": t("ll_search_ph"), maxlength: "120",
+  });
+  const refresh = h("button", { class: "btn small secondary", type: "button" }, t("ll_refresh"));
+  const exportBtn = h("a", {
+    class: "btn secondary small", href: "/api/admin/login-logs/export", download: "login_logs.csv",
+  }, t("ll_export"));
+  const host = h("div");
+  root.append(stats, h("div", { class: "ll-toolbar" }, search, refresh, exportBtn), host);
+  let timer = null;
+  const load = () => {
+    const q = search.value.trim();
+    const query = q ? "?search=" + encodeURIComponent(q) : "";
+    exportBtn.setAttribute("href", "/api/admin/login-logs/export" + query);
+    const path = "/api/admin/login-logs" + query;
+    fill(host, async () => {
+      const r = await api("GET", path);
+      if (!r.ok) { stats.replaceChildren(); return alertBox(errorText(r)); }
+      stats.replaceChildren(
+        statCard(t("ll_stat_total"), r.data.stats.total, "tone-1"),
+        statCard(t("ll_stat_success"), r.data.stats.success, "tone-2"));
+      return loginLogsCard(r.data.logs);
+    });
+  };
+  search.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 300);
+  });
+  refresh.addEventListener("click", load);
+  load();
+  return root;
+}
+
+const ACTIVITY_TITLES = {
+  user_detail: "logs_tab_user", knowledge_base: "logs_tab_kb", role_management: "logs_tab_role",
+};
+
+function activitySection(section) {
+  const host = h("div");
+  fill(host, async () => {
+    const r = await api("GET", "/api/admin/activity-logs?section=" + section);
+    if (!r.ok) return alertBox(errorText(r));
+    return activityCard(section, r.data.logs);
+  });
+  return host;
+}
+
+function activityCard(section, logs) {
+  const head = h("div", { class: "card-head" }, h("h2", {}, t(ACTIVITY_TITLES[section] || "logs_title")),
+    chip(String(logs.length), "neutral"));
+  if (!logs.length) return h("div", { class: "card" }, head, empty("logs_empty"));
+  const rows = logs.map((l) => h("tr", {},
+    h("td", {}, when(l.at)),
+    h("td", {}, l.actor || "-"),
+    h("td", {}, h("code", { class: "sa-code" }, l.action)),
+    h("td", {}, l.detail || "-")));
+  return h("div", { class: "card" }, head,
+    h("div", { class: "sa-table-wrap" },
+      h("table", { class: "sa-table" },
+        h("thead", {}, h("tr", {}, [t("logs_time"), t("logs_actor"), t("logs_action"), t("logs_detail")]
+          .map((x) => h("th", {}, x)))),
+        h("tbody", {}, rows))));
 }
 
 const LOGIN_TONE = { success: "ok", locked: "warn", failed: "danger", "2fa_failed": "danger", "2fa_pending": "info" };
 
 function loginLogsCard(logs) {
-  const head = h("div", { class: "card-head" }, h("h2", {}, t("ll_title")));
+  const head = h("div", { class: "card-head" }, h("h2", {}, t("ll_title")),
+    chip(String(logs.length), "neutral"));
   if (!logs.length) return h("div", { class: "card" }, head, empty("ll_empty"));
   const rows = logs.map((l) => h("tr", {},
+    h("td", {}, l.user_email || "-"),
     h("td", {}, l.user_id ?? "-"),
-    h("td", {}, l.user_name ? `${l.user_name} (${l.user_email})` : (l.user_email || "-")),
     h("td", {}, when(l.login_time)),
-    h("td", {}, chip(t(`ll_status_${l.status}`), LOGIN_TONE[l.status] || "neutral")),
-    h("td", {}, l.ip_address || "-")));
+    h("td", {}, chip(t(`ll_status_${l.status}`), LOGIN_TONE[l.status] || "neutral"))));
   return h("div", { class: "card" }, head,
     h("div", { class: "sa-table-wrap" },
       h("table", { class: "sa-table" },
-        h("thead", {}, h("tr", {}, [t("ll_user_id"), t("ll_user"), t("ll_time"), t("sa_status"), t("ll_ip")]
+        h("thead", {}, h("tr", {}, [t("sa_email"), t("ll_user_id"), t("ll_time"), t("sa_status")]
           .map((x) => h("th", {}, x)))),
         h("tbody", {}, rows))));
 }
@@ -354,6 +711,246 @@ function auditTable(logs) {
       h("table", { class: "sa-table" },
         h("thead", {}, h("tr", {}, [t("sa_actor"), t("sa_action"), t("sa_when")].map((x) => h("th", {}, x)))),
         h("tbody", {}, rows))));
+}
+
+const REV_ACTIONS = {
+  created: "rv_act_created", updated: "rv_act_updated", deleted: "rv_act_deleted",
+  permissions_updated: "rv_act_permissions", reversed: "rv_act_reversed",
+};
+const REV_TONE = { created: "ok", updated: "info", deleted: "danger", permissions_updated: "info", reversed: "warn" };
+const REV_FIELDS = {
+  role: "rm_role", status: "rm_status", module: "perm_module",
+  can_view: "perm_view", can_create: "perm_insert", can_edit: "perm_edit", can_delete: "perm_delete",
+};
+const REV_FLAGS = ["can_view", "can_create", "can_edit", "can_delete"];
+
+function revValue(field, value) {
+  if (value === undefined || value === null || value === "") return "-";
+  if (field === "status") return value === "active" ? t("rm_active") : value === "inactive" ? t("rm_inactive") : String(value);
+  if (typeof value === "boolean") return value ? t("rv_yes") : t("rv_no");
+  if (Array.isArray(value)) {
+    return value.map((row) => {
+      const on = REV_FLAGS.filter((flag) => row[flag]).map((flag) => t(REV_FIELDS[flag]));
+      return `${row.module}: ${on.length ? on.join(", ") : "-"}`;
+    }).join("\n") || "-";
+  }
+  return String(value);
+}
+
+function revDiffRows(rev) {
+  const before = rev.before || {}, after = rev.after || {};
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => key !== "permissions");
+  if (before.permissions !== undefined || after.permissions !== undefined) keys.push("permissions");
+  return keys.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map((key) => h("tr", {},
+    h("td", {}, t(REV_FIELDS[key] || key)),
+    h("td", { class: "rv-v" }, revValue(key, before[key])),
+    h("td", { class: "rv-v" }, revValue(key, after[key]))));
+}
+
+function rvCalendarTrigger(id) {
+  return h("a", {
+    class: "rv-cal-trigger", id, href: "#/admin/revisions/calendar",
+    "aria-label": t("rv_cal_open"), title: t("rv_cal_open"),
+  }, icon(ICONS.calendar, 14));
+}
+
+function revisionCard(rev, isSuper, reload) {
+  const msg = h("div", { role: "status", "aria-live": "polite", class: "perm-msg" });
+  const reverse = isSuper && rev.action !== "reversed"
+    ? h("button", { class: "btn small secondary", type: "button" }, t("rv_reverse")) : null;
+  if (reverse) reverse.addEventListener("click", () => {
+    if (!ask("rv_reverse_confirm")) return;
+    withLoading(reverse, t("loading"), async () => {
+      const r = await api("POST", `/api/admin/revisions/${rev.id}/reverse`);
+      if (!r.ok) { msg.replaceChildren(alertBox(errorText(r))); return; }
+      reload();
+    });
+  });
+  const rows = revDiffRows(rev);
+  const base = rev.before.role || rev.after.role || `#${rev.entity_id}`;
+  const moduleKey = rev.after.module || rev.before.module;
+  const target = rev.action === "permissions_updated" && moduleKey
+    ? `${base} · ${t(MODULE_LABELS[moduleKey] || moduleKey)}` : base;
+  return h("div", { class: "card rv-card" },
+    h("div", { class: "card-head rv-head" },
+      h("div", { class: "rv-head-main" },
+        chip(rev.label, "neutral"),
+        h("strong", {}, target),
+        chip(t(REV_ACTIONS[rev.action] || rev.action), REV_TONE[rev.action] || "neutral")),
+      reverse),
+    h("p", { class: "hint rv-meta" },
+      h("span", {}, `${t("rv_date")}: ${rev.date}`),
+      rvCalendarTrigger(),
+      h("span", { class: "rv-meta-sep", "aria-hidden": "true" }, "|"),
+      h("span", {}, `${t("rv_actor")}: ${rev.actor || "-"}`)),
+    rows.length
+      ? h("div", { class: "sa-table-wrap" },
+          h("table", { class: "sa-table rv-diff" },
+            h("thead", {}, h("tr", {}, [t("rv_field"), t("rv_before"), t("rv_after")].map((x) => h("th", {}, x)))),
+            h("tbody", {}, rows)))
+      : h("p", { class: "hint" }, t("rv_no_diff")),
+    msg);
+}
+
+// Revision list aur alag Calendar page ke darmiyan chuna hua din (YYYY-MM-DD).
+let rvFilterDate = "";
+
+const rvPad = (n) => String(n).padStart(2, "0");
+const rvIsoOf = (rev) => String(rev.at || "").slice(0, 10);
+const rvPretty = (iso) => { const [y, m, d] = iso.split("-"); return `${d}-${m}-${y}`; };
+
+export function revisionPage() {
+  const isSuper = state.user && state.user.role === "super_admin";
+  const value = h("span", { class: "rv-filter-value", id: "rv_filter_value" });
+  const status = h("span", { class: "hint rv-filter-status", role: "status", "aria-live": "polite" });
+  const clearBtn = h("button", { class: "btn ghost small", type: "button", id: "rv_clear_filter", disabled: true },
+    t("rv_filter_clear"));
+  const calLink = rvCalendarTrigger("rv_open_calendar");
+
+  const root = h("section", {},
+    h("div", { class: "page-head" },
+      h("span", { class: "eyebrow" }, t("rv_eyebrow")),
+      h("h1", {}, t("rv_title")),
+      h("p", { class: "meta" }, t("rv_lead"))),
+    h("div", { class: "card rv-filter" },
+      h("span", { class: "rv-filter-label" }, t("rv_filter_label")),
+      value, calLink, clearBtn, status));
+  const host = h("div");
+  root.append(host);
+  let revisions = [];
+
+  const clearFilter = () => { rvFilterDate = ""; paint(); };
+
+  const renderList = () => {
+    const shown = rvFilterDate ? revisions.filter((rev) => rvIsoOf(rev) === rvFilterDate) : revisions;
+    const head = h("div", { class: "card-head" }, h("h2", {}, t("rv_title")), chip(String(shown.length), "neutral"));
+    if (!revisions.length) { host.replaceChildren(h("div", { class: "card" }, head, empty("rv_empty"))); return; }
+    if (!shown.length) {
+      const reset = h("button", { class: "btn secondary small", type: "button" }, t("rv_filter_clear"));
+      reset.addEventListener("click", clearFilter);
+      host.replaceChildren(h("div", { class: "card" }, head,
+        h("div", { class: "kb-empty-cta" }, h("p", { class: "empty" }, t("rv_filter_empty")), reset)));
+      return;
+    }
+    host.replaceChildren(h("div", { class: "stack" }, shown.map((rev) => revisionCard(rev, isSuper, load))));
+  };
+
+  const paint = () => {
+    const shown = rvFilterDate ? revisions.filter((rev) => rvIsoOf(rev) === rvFilterDate) : revisions;
+    value.textContent = rvFilterDate ? rvPretty(rvFilterDate) : t("rv_filter_all");
+    clearBtn.disabled = !rvFilterDate;
+    status.textContent = rvFilterDate ? `${t("rv_filter_showing")}: ${shown.length} / ${revisions.length}` : "";
+    renderList();
+  };
+
+  const load = async () => {
+    host.replaceChildren(h("p", { class: "empty" }, t("loading")));
+    const r = await api("GET", "/api/admin/revisions");
+    if (!r.ok) { host.replaceChildren(alertBox(errorText(r))); return; }
+    revisions = r.data.revisions;
+    paint();
+  };
+
+  clearBtn.addEventListener("click", clearFilter);
+  load();
+  return root;
+}
+
+export function revisionCalendarPage() {
+  const now = new Date();
+  let viewYear = now.getFullYear();
+  let viewMonth = now.getMonth();
+  let revisions = [];
+  let viewReady = false;
+
+  const monthTitle = h("span", { class: "rv-cal-title", id: "rv_cal_title" });
+  const grid = h("div", { class: "rv-cal-grid", id: "rv_cal_grid", "aria-live": "polite" });
+  const status = h("p", { class: "hint rv-filter-status", role: "status", "aria-live": "polite" });
+  const prevBtn = h("button", { class: "rv-cal-nav", type: "button", id: "rv_cal_prev",
+    "aria-label": t("rv_cal_prev"), title: t("rv_cal_prev") }, "‹");
+  const nextBtn = h("button", { class: "rv-cal-nav", type: "button", id: "rv_cal_next",
+    "aria-label": t("rv_cal_next"), title: t("rv_cal_next") }, "›");
+  const showAll = h("button", { class: "btn secondary small", type: "button", id: "rv_cal_show_all" },
+    t("rv_cal_show_all"));
+
+  const weekdayRow = h("div", { class: "rv-cal-weekdays" },
+    ["rv_wd_mon", "rv_wd_tue", "rv_wd_wed", "rv_wd_thu", "rv_wd_fri", "rv_wd_sat", "rv_wd_sun"]
+      .map((key) => h("span", {}, t(key))));
+
+  const root = h("section", {},
+    h("div", { class: "page-head" },
+      h("span", { class: "eyebrow" }, t("rv_eyebrow")),
+      h("h1", {}, t("rv_cal_page_title")),
+      h("p", { class: "meta" }, t("rv_cal_page_lead"))),
+    h("div", { class: "card rv-cal rv-cal-page" },
+      h("div", { class: "rv-cal-head" }, prevBtn, monthTitle, nextBtn),
+      weekdayRow,
+      grid,
+      h("p", { class: "rv-cal-legend" },
+        h("span", { class: "rv-cal-dot", "aria-hidden": "true" }), t("rv_cal_hint")),
+      status,
+      h("div", { class: "rv-cal-foot" }, showAll,
+        h("a", { class: "btn ghost small", href: "#/admin/revisions" }, t("rv_cal_back")))));
+
+  const paint = () => {
+    const counts = new Map();
+    revisions.forEach((rev) => { const iso = rvIsoOf(rev); if (iso) counts.set(iso, (counts.get(iso) || 0) + 1); });
+    monthTitle.textContent = new Date(viewYear, viewMonth, 1)
+      .toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+
+    grid.replaceChildren();
+    const offset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
+    for (let i = 0; i < offset; i++) grid.append(h("span", { class: "rv-cal-pad", "aria-hidden": "true" }));
+    const days = new Date(viewYear, viewMonth + 1, 0).getDate();
+    for (let day = 1; day <= days; day++) {
+      const iso = `${viewYear}-${rvPad(viewMonth + 1)}-${rvPad(day)}`;
+      const count = counts.get(iso) || 0;
+      const isSel = iso === rvFilterDate;
+      const label = count ? `${rvPretty(iso)} · ${count}` : rvPretty(iso);
+      const btn = h("button", {
+        type: "button", class: `rv-cal-day${count ? " has-rev" : ""}${isSel ? " is-selected" : ""}`,
+        "data-date": iso, "aria-pressed": String(isSel), "aria-label": label,
+      }, h("span", { class: "rv-cal-num" }, String(day)),
+        count ? h("span", { class: "rv-cal-dot", "aria-hidden": "true" }) : null);
+      btn.addEventListener("click", () => { rvFilterDate = iso; location.hash = "#/admin/revisions"; });
+      grid.append(btn);
+    }
+
+    status.textContent = rvFilterDate
+      ? `${t("rv_filter_showing")}: ${rvPretty(rvFilterDate)}`
+      : t("rv_filter_all");
+  };
+
+  const shiftMonth = (delta) => {
+    const d = new Date(viewYear, viewMonth + delta, 1);
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
+    paint();
+  };
+
+  const load = async () => {
+    grid.replaceChildren(h("p", { class: "empty" }, t("loading")));
+    const r = await api("GET", "/api/admin/revisions");
+    if (!r.ok) { grid.replaceChildren(alertBox(errorText(r))); return; }
+    revisions = r.data.revisions;
+    if (!viewReady) {
+      const seed = /^\d{4}-\d{2}-\d{2}$/.test(rvFilterDate) ? rvFilterDate
+        : revisions.map(rvIsoOf).filter(Boolean).sort().pop();
+      if (seed) {
+        const [y, m] = seed.split("-").map(Number);
+        viewYear = y;
+        viewMonth = m - 1;
+      }
+    }
+    viewReady = true;
+    paint();
+  };
+
+  showAll.addEventListener("click", () => { rvFilterDate = ""; location.hash = "#/admin/revisions"; });
+  prevBtn.addEventListener("click", () => shiftMonth(-1));
+  nextBtn.addEventListener("click", () => shiftMonth(1));
+  load();
+  return root;
 }
 
 export function superAdminPanel() {
@@ -392,10 +989,10 @@ function adminRequestsCard() {
       h("thead", {}, h("tr", {}, [t("co_tracking"), t("ad_owner"), t("co_category"), t("co_city"), t("sa_status"), ""]
         .map((x) => h("th", {}, x)))),
       h("tbody", {}, d.requests.map((x) => h("tr", {},
-        h("td", {}, link(`#/coord-case/${x.tracking_no}`, x.tracking_no)),
+        h("td", {}, link(`#/admin/case/${x.tracking_no}`, x.tracking_no)),
         h("td", {}, x.owner), h("td", {}, x.category), h("td", {}, x.city),
         h("td", {}, chip(t(`st_${x.status}`))),
-        h("td", {}, link(`#/coord-case/${x.tracking_no}`, t("ad_manage"), "btn secondary small")))))));
+        h("td", {}, link(`#/admin/case/${x.tracking_no}`, t("ad_manage"), "btn secondary small")))))));
   }));
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, t("ad_all_requests"))),
@@ -440,7 +1037,7 @@ export function adminHome() {
   ], "ad_review_btn", (v) => (v.tracking_no ? api("POST", `/api/admin/requests/${v.tracking_no.toUpperCase()}/child-review`, { decision: v.decision, note: v.note }) : bad()), { reset: true });
   const role = buildForm([
     { id: "email", label: t("field_email"), type: "email" },
-    { id: "role", label: t("ad_role"), type: "select", options: [["user", "user"], ["coordinator", "coordinator"], ["admin", "admin"]] },
+    { id: "role", label: t("ad_role"), type: "select", options: [["user", "user"], ["admin", "admin"]] },
   ], "ad_role_btn", (v) => (v.email ? api("PUT", "/api/admin/users/role", v) : bad()), { reset: true });
   const jobs = h("div"), run = h("button", { class: "btn secondary", type: "button" }, t("ad_jobs_btn"));
   run.addEventListener("click", () => withLoading(run, t("loading"), async () => {
